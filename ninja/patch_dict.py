@@ -1,18 +1,24 @@
+import copy
 from typing import (
     TYPE_CHECKING,
     Any,
+    Callable,
     Generic,
     Optional,
     TypeVar,
 )
 
 from pydantic import BaseModel
+from pydantic.fields import FieldInfo
 from pydantic_core import core_schema
 
 from ninja import Body
-from ninja.orm import ModelSchema
-from ninja.schema import Schema
-from ninja.utils import is_optional_type
+
+try:
+    copy_field_info: Callable[[FieldInfo], FieldInfo] = FieldInfo._copy
+except AttributeError:  # pragma: no cover
+    # Fallback for Pydantic<2.11.0
+    copy_field_info = copy.copy
 
 
 class ModelToDict(dict):
@@ -31,27 +37,17 @@ class ModelToDict(dict):
         return input_value.model_dump(**cls._wrapped_model_dump_params)
 
 
-def get_schema_annotations(schema_cls: type[Any]) -> dict[str, Any]:
-    annotations: dict[str, Any] = {}
-    excluded_bases = {Schema, ModelSchema, BaseModel}
-    bases = schema_cls.mro()[:-1]
-    final_bases = reversed([b for b in bases if b not in excluded_bases])
+def create_patch_schema(schema_cls: type[BaseModel]) -> type[ModelToDict]:
+    values: dict[str, Any] = {}
+    annotations = {}
 
-    for base in final_bases:
-        annotations.update(getattr(base, "__annotations__", {}))
-
-    return annotations
-
-
-def create_patch_schema(schema_cls: type[Any]) -> type[ModelToDict]:
-    schema_annotations = get_schema_annotations(schema_cls)
-    values, annotations = {}, {}
-    # assert False, f"{schema_cls} - {schema_cls.model_fields}"
-    for f in schema_cls.model_fields.keys():
-        t = schema_annotations[f]
-        if not is_optional_type(t):
-            values[f] = getattr(schema_cls, f, None)
-            annotations[f] = Optional[t]
+    for name, field in schema_cls.model_fields.items():
+        annotation: Any = field.annotation
+        patch_field = copy_field_info(field)
+        patch_field.default = None
+        patch_field.default_factory = None
+        values[name] = patch_field
+        annotations[name] = Optional[annotation]
     values["__annotations__"] = annotations
     OptionalSchema = type(f"{schema_cls.__name__}Patch", (schema_cls,), values)
 
@@ -63,7 +59,7 @@ def create_patch_schema(schema_cls: type[Any]) -> type[ModelToDict]:
 
 
 class PatchDictUtil:
-    def __getitem__(self, schema_cls: Any) -> Any:
+    def __getitem__(self, schema_cls: type[BaseModel]) -> Any:
         new_cls = create_patch_schema(schema_cls)
         return Body[new_cls]  # type: ignore
 
