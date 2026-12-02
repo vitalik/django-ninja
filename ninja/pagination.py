@@ -9,6 +9,7 @@ from typing import (
     Annotated,
     Any,
     Callable,
+    ClassVar,
     Optional,
     Union,
     get_args,
@@ -39,12 +40,17 @@ from ninja.utils import (
 
 
 class PaginationBase(ABC):
-    class Input(Schema):
+    # ClassVar first so a custom paginator can assign its own Input/Output
+    # (or Output = None) without type-checker errors. See #1873.
+    Input: ClassVar[type[Schema]]
+    Output: ClassVar[Optional[type[Schema]]]
+
+    class Input(Schema):  # type: ignore[no-redef]
         pass
 
     InputSource = Query(...)
 
-    class Output(Schema):
+    class Output(Schema):  # type: ignore[no-redef]
         items: list[Any]
         count: int
 
@@ -654,7 +660,7 @@ def _inject_pagination(
                 for result in results:
                     yield result
 
-            if paginator.Output:  # type: ignore
+            if paginator.Output:
                 result[paginator.items_attribute] = [
                     result
                     async for result in evaluate(result[paginator.items_attribute])
@@ -684,7 +690,7 @@ def _inject_pagination(
             result = paginator.paginate_queryset(
                 items, pagination=pagination_params, request=request, **kwargs
             )
-            if paginator.Output:  # type: ignore
+            if paginator.Output:
                 result[paginator.items_attribute] = list(
                     result[paginator.items_attribute]
                 )
@@ -704,7 +710,7 @@ def _inject_pagination(
             paginator.InputSource,
         )
 
-    if paginator.Output:  # type: ignore
+    if paginator.Output:
         contribute_operation_callback(
             view_with_pagination,
             partial(make_response_paginated, paginator),
@@ -746,11 +752,15 @@ def make_response_paginated(paginator: PaginationBase, op: Operation) -> None:
     """
     status_code, item_schema = _find_collection_response(op)
 
+    output_schema = paginator.Output
+    if output_schema is None:  # pragma: no cover
+        return
+
     # Switching schema to Output schema
     new_name = f"Paged{_get_item_schema_name(item_schema)}"
     new_schema = type(
         new_name,
-        (paginator.Output,),
+        (output_schema,),
         {
             "__annotations__": {paginator.items_attribute: list[item_schema]},  # type: ignore
         },
