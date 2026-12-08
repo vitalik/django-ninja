@@ -76,6 +76,8 @@ and must return an `HttpResponse`. `api.create_response()` is a convenience for 
 
 `exception_handler` is a thin wrapper over `api.add_exception_handler(exc_class, handler)`, which you can call directly instead of using it as a decorator.
 
+Handlers may also be `async def`: on async views an async handler is awaited, and a sync handler is run off the event loop (via `sync_to_async`), so sync-only work inside a handler — ORM queries, cache backends — works there just like in a sync view. On sync views an async handler is awaited via `async_to_sync`.
+
 !!! note "Handler lookup follows the MRO"
     When an exception is raised, Ninja walks the exception's class `__mro__` and uses the first registered handler it finds. So registering a handler for a base class also covers its subclasses — for example, overriding `HttpError` covers `AuthenticationError`, `AuthorizationError` and `Throttled` too, unless you also register something more specific for one of them.
 
