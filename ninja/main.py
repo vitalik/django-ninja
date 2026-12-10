@@ -9,6 +9,7 @@ from typing import (
     overload,
 )
 
+from django.db import connections
 from django.http import HttpRequest, HttpResponse
 from django.urls import URLPattern, URLResolver, reverse
 from django.utils.module_loading import import_string
@@ -668,7 +669,9 @@ class NinjaAPI:
         handler = self._lookup_exception_handler(exc)
         if handler is None:
             raise exc
-        return handler(request, exc)
+        response = handler(request, exc)
+        _set_rollback()
+        return response
 
     def validation_error_from_error_contexts(
         self, error_contexts: list[ValidationErrorContext]
@@ -703,3 +706,11 @@ class NinjaAPI:
         # Registry check no longer needed - routers are independent templates
         # and can be reused across multiple APIs without conflicts
         pass
+
+
+def _set_rollback() -> None:
+    for alias, settings_dict in connections.settings.items():
+        if settings_dict.get("ATOMIC_REQUESTS"):
+            db = connections[alias]
+            if db.in_atomic_block:
+                db.set_rollback(True)
