@@ -82,6 +82,7 @@ nav:
       - guide/schema-config.md
       - guide/responses.md
       - guide/temporal-response.md
+      - guide/streaming.md
       - guide/renderers.md
       - guide/pagination.md
       - guide/filtering.md
