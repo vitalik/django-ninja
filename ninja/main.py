@@ -1,4 +1,5 @@
-from collections.abc import Sequence
+import inspect
+from collections.abc import Awaitable, Sequence
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -6,9 +7,11 @@ from typing import (
     Optional,
     TypeVar,
     Union,
+    cast,
     overload,
 )
 
+from asgiref.sync import async_to_sync, sync_to_async
 from django.http import HttpRequest, HttpResponse
 from django.urls import URLPattern, URLResolver, reverse
 from django.utils.module_loading import import_string
@@ -30,6 +33,7 @@ from ninja.renderers import BaseRenderer, JSONRenderer
 from ninja.router import BoundRouter, Router, RouterMount
 from ninja.throttling import BaseThrottle
 from ninja.types import DictStrAny, TCallable, TSchemaClass
+from ninja.utils import is_async_callable
 
 if TYPE_CHECKING:
     from .operation import Operation  # pragma: no cover
@@ -38,7 +42,21 @@ __all__ = ["NinjaAPI"]
 
 _E = TypeVar("_E", bound=Exception)
 Exc = Union[_E, type[_E]]
-ExcHandler = Callable[[HttpRequest, Exc[_E]], HttpResponse]
+ExcHandler = Callable[
+    [HttpRequest, Exc[_E]], Union[HttpResponse, Awaitable[HttpResponse]]
+]
+
+
+async def _await_coroutine(coroutine: Any) -> Any:
+    """Await a coroutine from the sync exception-handler path.
+
+    Mirrors ``ninja.operation._await_coroutine`` (see issue #1751): a handler
+    may be a plain ``def`` that returns the result of an async callable, so
+    we must await *that* object rather than re-run the handler via
+    ``async_to_sync(handler)``. ``async_to_sync`` needs a real ``async def``,
+    hence this helper.
+    """
+    return await coroutine
 
 
 class NinjaAPI:
@@ -668,7 +686,31 @@ class NinjaAPI:
         handler = self._lookup_exception_handler(exc)
         if handler is None:
             raise exc
-        return handler(request, exc)
+        result = handler(request, exc)
+        if inspect.iscoroutine(result):
+            # async handler on a sync operation: await it (same pattern as
+            # sync auth callbacks in Operation._run_authentication)
+            return cast(HttpResponse, async_to_sync(_await_coroutine)(result))
+        return cast(HttpResponse, result)
+
+    async def aon_exception(self, request: HttpRequest, exc: Exc[_E]) -> HttpResponse:
+        """Async version of :meth:`on_exception`, for async operations.
+
+        Async handlers are awaited; sync handlers are run off the event loop
+        via ``sync_to_async`` — like sync auth callbacks and throttles (#1858)
+        — so sync-only work inside a handler (ORM queries, cache backends)
+        does not raise ``SynchronousOnlyOperation``.
+        """
+        handler = self._lookup_exception_handler(exc)
+        if handler is None:
+            raise exc
+        if is_async_callable(handler) or getattr(handler, "is_async", False):
+            result = handler(request, exc)
+        else:
+            result = await sync_to_async(handler)(request, exc)
+        if inspect.iscoroutine(result):
+            return cast(HttpResponse, await result)
+        return cast(HttpResponse, result)
 
     def validation_error_from_error_contexts(
         self, error_contexts: list[ValidationErrorContext]

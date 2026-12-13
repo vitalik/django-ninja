@@ -1,5 +1,6 @@
 import pytest
 from django.http import Http404
+from django.utils.asyncio import async_unsafe
 
 from ninja import NinjaAPI, Schema
 from ninja.testing import TestAsyncClient, TestClient
@@ -83,6 +84,61 @@ async def test_asyncio_exceptions():
     client = TestAsyncClient(api)
     response = await client.get("/error")
     assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_async_exception_handler():
+    api = NinjaAPI()
+
+    @api.exception_handler(RuntimeError)
+    async def on_runtime_error(request, exc):
+        return api.create_response(request, {"c": -1, "m": "error"}, status=200)
+
+    @api.get("/boom")
+    async def boom(request):
+        raise RuntimeError("fail")
+
+    client = TestAsyncClient(api)
+    response = await client.get("/boom")
+    assert response.status_code == 200
+    assert response.json() == {"c": -1, "m": "error"}
+
+
+def test_async_exception_handler_from_sync_view():
+    api = NinjaAPI()
+
+    @api.exception_handler(RuntimeError)
+    async def on_runtime_error(request, exc):
+        return api.create_response(request, {"async": True}, status=200)
+
+    @api.get("/boom")
+    def boom(request):
+        raise RuntimeError("fail")
+
+    response = TestClient(api).get("/boom")
+    assert response.status_code == 200
+    assert response.json() == {"async": True}
+
+
+@pytest.mark.asyncio
+async def test_sync_exception_handler_runs_outside_event_loop():
+    api = NinjaAPI()
+
+    @api.exception_handler(RuntimeError)
+    @async_unsafe
+    def on_runtime_error(request, exc):
+        # like ORM / DatabaseCache access: raises SynchronousOnlyOperation
+        # if called straight from the event loop
+        return api.create_response(request, {"sync": True}, status=200)
+
+    @api.get("/boom")
+    async def boom(request):
+        raise RuntimeError("fail")
+
+    client = TestAsyncClient(api)
+    response = await client.get("/boom")
+    assert response.status_code == 200
+    assert response.json() == {"sync": True}
 
 
 def test_no_handlers():
