@@ -1143,3 +1143,119 @@ def test_schema_field_examples_list_in_query_schema():
             [{"value": 1, "unit": "cm"}],
         ),
     }
+
+
+def test_same_schema_name_in_separate_apis():
+    # a schema used only in another NinjaAPI does not give a schema of this
+    # document a name suffix (#1668)
+    class Concert(models.Model):
+        title = models.CharField()
+        fee = models.IntegerField()
+
+        class Meta:
+            app_label = "tests"
+
+    class ConcertSchema(ModelSchema):
+        class Meta:
+            model = Concert
+            fields = ["title", "fee"]
+
+    staff_schema = ConcertSchema
+
+    class ConcertSchema(ModelSchema):  # noqa: F811
+        class Meta:
+            model = Concert
+            fields = ["title"]
+
+    public_schema = ConcertSchema
+
+    class ConcertSchema(ModelSchema):  # noqa: F811
+        model_config = pydantic.ConfigDict(title="Partner concert")
+
+        class Meta:
+            model = Concert
+            fields = ["fee"]
+
+    partner_schema = ConcertSchema
+
+    staff_api, public_api, partner_api = NinjaAPI(), NinjaAPI(), NinjaAPI()
+
+    @staff_api.get("/concerts/{concert_id}", response=staff_schema)
+    def staff_concert(request, concert_id: int):
+        pass  # pragma: no cover
+
+    @public_api.get("/concerts/{concert_id}", response=public_schema)
+    def public_concert(request, concert_id: int):
+        pass  # pragma: no cover
+
+    @staff_api.get("/partner-concerts/{concert_id}", response=partner_schema)
+    @partner_api.get("/partner-concerts/{concert_id}", response=partner_schema)
+    def partner_concert(request, concert_id: int):
+        pass  # pragma: no cover
+
+    staff = staff_api.get_openapi_schema()
+    public = public_api.get_openapi_schema()
+    partner = partner_api.get_openapi_schema()
+
+    assert public["components"]["schemas"] == {
+        "ConcertSchema": {
+            "title": "ConcertSchema",
+            "type": "object",
+            "properties": {"title": {"title": "Title", "type": "string"}},
+            "required": ["title"],
+        }
+    }
+    response = public["paths"]["/api/concerts/{concert_id}"]["get"]["responses"][200]
+    assert response["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/ConcertSchema"
+    }
+    titles = {k: v["title"] for k, v in partner["components"]["schemas"].items()}
+    assert titles == {"ConcertSchema": "Partner concert"}  # a title of its own
+    # both in one document: the later one keeps its name
+    assert list(staff["components"]["schemas"]) == ["ConcertSchema", "ConcertSchema3"]
+
+
+def test_same_schema_name_in_separate_unhashable_apis():
+    # instances are told apart by identity: a NinjaAPI subclass with __eq__
+    # and no __hash__ can be created, and equal instances are still separate
+    class EqualAPI(NinjaAPI):
+        def __eq__(self, other):
+            return isinstance(other, EqualAPI)
+
+    class Band(models.Model):
+        name = models.CharField()
+        genre = models.CharField()
+
+        class Meta:
+            app_label = "tests"
+
+    class BandSchema(ModelSchema):
+        class Meta:
+            model = Band
+            fields = ["name"]
+
+    name_schema = BandSchema
+
+    class BandSchema(ModelSchema):  # noqa: F811
+        class Meta:
+            model = Band
+            fields = ["genre"]
+
+    genre_schema = BandSchema
+
+    name_api, genre_api = EqualAPI(), EqualAPI()
+    assert name_api == genre_api
+
+    @name_api.get("/bands", response=name_schema)
+    def band_names(request):
+        pass  # pragma: no cover
+
+    @genre_api.get("/bands", response=genre_schema)
+    def band_genres(request):
+        pass  # pragma: no cover
+
+    names = name_api.get_openapi_schema()["components"]["schemas"]
+    genres = genre_api.get_openapi_schema()["components"]["schemas"]
+    assert list(names) == list(genres) == ["BandSchema"]
+    assert list(names["BandSchema"]["properties"]) == ["name"]
+    assert list(genres["BandSchema"]["properties"]) == ["genre"]

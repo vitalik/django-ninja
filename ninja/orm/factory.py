@@ -1,5 +1,5 @@
 import itertools
-from collections.abc import Iterator
+from collections.abc import Container, Iterator
 from typing import Any, Optional, Union
 
 from django.db.models import Field as DjangoField
@@ -87,7 +87,7 @@ class SchemaFactory:
         definitions.update(declared)  # the rest of the declared fields go last
 
         if name in self.schema_names:
-            name = self._get_unique_name(name)
+            name = self._get_unique_name(name, self.schema_names)
 
         schema: type[Schema] = create_pydantic_model(
             name,
@@ -143,11 +143,29 @@ class SchemaFactory:
             base_class,
         )
 
-    def _get_unique_name(self, name: str) -> str:
+    def get_names_without(self, schemas: Container[Any]) -> dict[type[Schema], str]:
+        """
+        Returns the schemas that have a counter suffix only because the given
+        schemas were created, each with its name without the suffix
+        """
+        names: set[str] = set()
+        result = {}
+        for key, schema in list(self.schemas.items()):  # in creation order
+            if schema in schemas:
+                continue
+            name = key[1]  # the name the schema was created with
+            if name in names:
+                name = self._get_unique_name(name, names)
+            elif name != schema.__name__:
+                result[schema] = name
+            names.add(name)
+        return result
+
+    def _get_unique_name(self, name: str, names: set[str]) -> str:
         "Returns a unique name by adding counter suffix"
         for num in itertools.count(start=2):  # pragma: no branch
             result = f"{name}{num}"
-            if result not in self.schema_names:
+            if result not in names:
                 break
         return result
 

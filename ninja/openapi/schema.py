@@ -6,11 +6,12 @@ from typing import (
     TYPE_CHECKING,
     Any,
     Optional,
+    get_args,
 )
 
 from django.utils.termcolors import make_style
 from pydantic import BaseModel
-from pydantic.json_schema import JsonSchemaMode, models_json_schema
+from pydantic.json_schema import JsonSchemaMode, JsonSchemaValue, models_json_schema
 
 from ninja.constants import NOT_SET
 from ninja.operation import Operation
@@ -37,6 +38,17 @@ def get_schema(api: "NinjaAPI", path_prefix: str = "") -> "OpenAPISchema":
     return openapi
 
 
+def document_schema_generator(models: set[type]) -> type[NinjaGenerateJsonSchema]:
+    "A schema generator class that adds every model it generates to models"
+
+    class DocumentGenerateJsonSchema(NinjaGenerateJsonSchema):
+        def model_schema(self, schema: Any) -> JsonSchemaValue:
+            models.add(schema["cls"])
+            return super().model_schema(schema)
+
+    return DocumentGenerateJsonSchema
+
+
 bold_red_style = make_style(opts=("bold",), fg="red")
 
 
@@ -45,6 +57,8 @@ class OpenAPISchema(dict):
         self.api = api
         self.path_prefix = path_prefix
         self.schemas: DictStrAny = {}
+        self.models: set[type] = set()  # the models met in this document
+        self.schema_generator = document_schema_generator(self.models)
         self.securitySchemes: DictStrAny = {}
         self.all_operation_ids: set = set()
         extra_info = api.openapi_extra.get("info", {})
@@ -69,6 +83,48 @@ class OpenAPISchema(dict):
         for k, v in api.openapi_extra.items():
             if k not in self:
                 self[k] = v
+        self.rename_schemas_per_document()
+
+    def rename_schemas_per_document(self) -> None:
+        """
+        create_schema() (and so ModelSchema) gives a schema a counter suffix
+        when an earlier schema has its name, even one used only in another
+        NinjaAPI (#1668). Here a schema loses that suffix when every earlier
+        schema of its name is used only by other NinjaAPI instances, and no
+        schema of this document has the name without it. With one NinjaAPI
+        nothing changes.
+        """
+        from ninja.main import NinjaAPI
+        from ninja.orm.factory import factory
+
+        apis = [ref() for ref in list(NinjaAPI._instances.values())]  # a snapshot
+        others = [api for api in apis if api is not None and api is not self.api]
+        foreign = api_models(others) - api_models([self.api]) - self.models
+        model_names = [m.__name__ for m in self.models]
+        renames = {
+            model.__name__: name
+            for model, name in factory.get_names_without(foreign).items()
+            # the model is here under a name of its own, the new name is free
+            if model in self.models
+            and model_names.count(model.__name__) == 1
+            and model.__name__ in self.schemas
+            and name not in self.schemas
+        }
+        if not renames:
+            return
+        refs = {
+            REF_TEMPLATE.format(model=k): REF_TEMPLATE.format(model=v)
+            for k, v in renames.items()
+        }
+        for key in list(self):
+            self[key] = replace_refs(self[key], refs)
+        self.schemas = {
+            renames.get(k, k): v for k, v in self["components"]["schemas"].items()
+        }
+        self["components"]["schemas"] = self.schemas
+        for old, new in renames.items():
+            if self.schemas[new].get("title") == old:  # not a title of its own
+                self.schemas[new]["title"] = new
 
     def get_paths(self) -> DictStrAny:
         result: DictStrAny = {}
@@ -133,7 +189,7 @@ class OpenAPISchema(dict):
         refs, top_level = models_json_schema(
             [(model, mode)],
             ref_template=REF_TEMPLATE,
-            schema_generator=NinjaGenerateJsonSchema,
+            schema_generator=self.schema_generator,
         )
         self.add_schema_definitions(top_level.get("$defs", {}))
         return refs[(model, mode)]
@@ -218,7 +274,7 @@ class OpenAPISchema(dict):
 
         schema = model.model_json_schema(
             ref_template=REF_TEMPLATE,
-            schema_generator=NinjaGenerateJsonSchema,
+            schema_generator=self.schema_generator,
         )
 
         required = set(schema.get("required", []))
@@ -299,7 +355,7 @@ class OpenAPISchema(dict):
             schema = model.model_json_schema(
                 ref_template=REF_TEMPLATE,
                 by_alias=by_alias,
-                schema_generator=NinjaGenerateJsonSchema,
+                schema_generator=self.schema_generator,
                 mode=mode,
             ).copy()
 
@@ -500,3 +556,45 @@ def merge_schemas(schemas: list[DictStrAny]) -> DictStrAny:
     if required_list:
         result["required"] = required_list
     return result
+
+
+def api_models(apis: list["NinjaAPI"]) -> set[type]:
+    "Every model the routes and webhooks of apis use, include_in_schema=False too"
+    routers = [reg[1] for api in apis for reg in api._router_registrations]
+    seen: set[Any] = set()
+    todo: list[Any] = []
+    while routers:
+        router = routers.pop()
+        if router in seen:
+            continue
+        seen.add(router)
+        routers.extend(r for _, r, _ in router._routers)  # nested routers
+        todo.extend(webhook.schema for webhook in router.webhooks.values())
+        for path_view in router.path_operations.values():
+            for operation in path_view.operations:
+                todo.extend(operation.models)
+                todo.extend(operation.response_models.values())
+    models: set[type] = set()
+    while todo:
+        annotation = todo.pop()
+        if get_args(annotation):  # list[X], Optional[X], ...
+            todo.extend(get_args(annotation))
+        elif (
+            isinstance(annotation, type)
+            and issubclass(annotation, BaseModel)
+            and annotation not in models
+        ):
+            models.add(annotation)
+            todo.extend(f.annotation for f in annotation.model_fields.values())
+    return models
+
+
+def replace_refs(value: Any, refs: dict[str, str]) -> Any:
+    "Returns a copy of value with every string found in refs replaced"
+    if isinstance(value, dict):
+        return {k: replace_refs(v, refs) for k, v in value.items()}
+    if isinstance(value, list):
+        return [replace_refs(v, refs) for v in value]
+    if isinstance(value, str):
+        return refs.get(value, value)
+    return value
