@@ -1,4 +1,5 @@
 import itertools
+import json
 import re
 from collections.abc import Generator
 from http.client import responses
@@ -6,6 +7,7 @@ from typing import (
     TYPE_CHECKING,
     Any,
     Optional,
+    cast,
 )
 
 from django.utils.termcolors import make_style
@@ -45,6 +47,7 @@ class OpenAPISchema(dict):
         self.api = api
         self.path_prefix = path_prefix
         self.schemas: DictStrAny = {}
+        self._component_aliases: dict[str, dict[str, str]] = {}
         self.securitySchemes: DictStrAny = {}
         self.all_operation_ids: set = set()
         extra_info = api.openapi_extra.get("info", {})
@@ -135,8 +138,8 @@ class OpenAPISchema(dict):
             ref_template=REF_TEMPLATE,
             schema_generator=NinjaGenerateJsonSchema,
         )
-        self.add_schema_definitions(top_level.get("$defs", {}))
-        return refs[(model, mode)]
+        aliases = self.add_schema_definitions(top_level.get("$defs", {}))
+        return cast(DictStrAny, _replace_component_refs(refs[(model, mode)], aliases))
 
     def methods(self, operations: list) -> DictStrAny:
         result = {}
@@ -224,8 +227,8 @@ class OpenAPISchema(dict):
         required = set(schema.get("required", []))
         properties = schema["properties"]
 
-        if "$defs" in schema:
-            self.add_schema_definitions(schema["$defs"])
+        definitions = schema.get("$defs", {})
+        aliases = self.add_schema_definitions(definitions)
 
         for name, details in properties.items():
             is_required = name in required
@@ -233,8 +236,9 @@ class OpenAPISchema(dict):
             p_schema: DictStrAny
             p_required: bool
             for p_name, p_schema, p_required in flatten_properties(
-                name, details, is_required, schema.get("$defs", {})
+                name, details, is_required, definitions
             ):
+                p_schema = _replace_component_refs(p_schema, aliases)
                 if not p_schema.get("include_in_schema", True):
                     continue
 
@@ -304,8 +308,8 @@ class OpenAPISchema(dict):
             ).copy()
 
         # move Schemas from definitions
-        if schema.get("$defs"):
-            self.add_schema_definitions(schema.pop("$defs"))
+        aliases = self.add_schema_definitions(schema.pop("$defs", {}))
+        schema = _replace_component_refs(schema, aliases)
 
         if remove_level and len(schema["properties"]) == 1:
             name, details = list(schema["properties"].items())[0]
@@ -406,13 +410,88 @@ class OpenAPISchema(dict):
             result["securitySchemes"] = self.securitySchemes
         return result
 
-    def add_schema_definitions(self, definitions: dict) -> None:
-        # TODO: check if schema["definitions"] are unique
-        # if not - workaround (maybe use pydantic.schema.schema(models)) to process list of models
-        # assert set(definitions.keys()) - set(self.schemas.keys()) == set()
-        # ::TODO:: this is broken in interesting ways for by_alias,
-        #     because same schema (name) can have different values
-        self.schemas.update(definitions)
+    def add_schema_definitions(self, definitions: DictStrAny) -> dict[str, str]:
+        shared_names = definitions.keys() & self.schemas.keys()
+        if not shared_names:
+            self.schemas.update(definitions)
+            return {}
+
+        # Pydantic names definitions unique within each generated schema, not
+        # across the separately-generated routes of an OpenAPI document.
+        key = json.dumps(definitions)
+        if key in self._component_aliases:
+            return self._component_aliases[key]
+
+        names: dict[str, str] = {}
+        aliases: dict[str, str] = {}
+        occupied = definitions.keys() | self.schemas.keys()
+        # A definition with otherwise identical properties can require a new
+        # name after one of its dependencies has been renamed.
+        while True:
+            conflicting = [
+                name
+                for name in definitions
+                if name in shared_names
+                and name not in names
+                and _replace_component_refs(definitions[name], aliases)
+                != self.schemas[name]
+            ]
+            if not conflicting:
+                break
+            for name in conflicting:
+                unique_name = next(
+                    candidate
+                    for n in itertools.count(2)
+                    if (candidate := f"{name}{n}") not in occupied
+                )
+                occupied.add(unique_name)
+                names[name] = unique_name
+                aliases[REF_TEMPLATE.format(model=name)] = REF_TEMPLATE.format(
+                    model=unique_name
+                )
+
+        self.schemas.update({
+            names.get(name, name): _replace_component_refs(definition, aliases)
+            for name, definition in definitions.items()
+        })
+        self._component_aliases[key] = aliases
+        return aliases
+
+
+def _replace_component_refs(value: Any, aliases: dict[str, str]) -> Any:
+    if not aliases:
+        return value
+    if isinstance(value, list):
+        return [_replace_component_refs(item, aliases) for item in value]
+    if isinstance(value, dict):
+        result: DictStrAny = {}
+        for key, item in value.items():
+            if key == "$ref":
+                result[key] = aliases.get(item, item)
+            elif key in {
+                "properties",
+                "patternProperties",
+                "$defs",
+                "dependentSchemas",
+            }:
+                result[key] = {
+                    name: _replace_component_refs(prop, aliases)
+                    for name, prop in item.items()
+                }
+            elif key == "discriminator" and "mapping" in item:
+                result[key] = {
+                    **item,
+                    "mapping": {
+                        tag: aliases.get(ref, ref)
+                        for tag, ref in item["mapping"].items()
+                    },
+                }
+            elif key in {"default", "examples", "example", "const", "enum"}:
+                result[key] = item
+            else:
+                result[key] = _replace_component_refs(item, aliases)
+        return result
+    return value
 
 
 def flatten_properties(
