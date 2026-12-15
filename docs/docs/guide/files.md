@@ -246,6 +246,10 @@ So for scalar values `Body(...)` and `Form(...)` behave the same here; use
     Django Ninja resolves each parameter from its own source regardless of
     how many `File`/`Form`/`Body` parameters are mixed in.
 
+For a `Form` field annotated as a list, submit one entry for each value, such
+as `names=Ada&names=Grace`, rather than one comma-separated entry. The
+generated OpenAPI document declares this encoding for form arrays.
+
 ## request.FILES with PUT and PATCH
 
 Django's `request.FILES` is [only populated for `POST` requests by
