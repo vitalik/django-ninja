@@ -7,6 +7,13 @@ customizing, securing and exporting that schema and UI. For the operation-level 
 that feed into the schema (`tags`, `deprecated`, per-operation `openapi_extra`,
 `include_in_schema`, ...), see [Operations](operations.md).
 
+## Component names
+
+Distinct schemas that generate the same OpenAPI component name get separate
+definitions in a single document. Django Ninja adds a numeric suffix where
+necessary and points each operation to the correct definition. This also
+applies to nested choices, such as two models with different `Status` enums.
+
 ## The docs UI
 
 By default, once you've mounted your API, two URLs are registered under it:
