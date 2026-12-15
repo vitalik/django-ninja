@@ -356,8 +356,24 @@ class OpenAPISchema(dict):
             )
             required = True
 
+        media_type: DictStrAny = {"schema": schema}
+        form_arrays = {}
+        for model in models:
+            if model.__ninja_param_source__ != "form":
+                continue
+            for field in getattr(model, "__ninja_collection_fields__", ()):
+                prop = schema["properties"].get(field, {})
+                if prop.get("type") == "array" or any(
+                    branch.get("type") == "array" for branch in prop.get("anyOf", ())
+                ):
+                    # Some clients default to sending comma-separated form
+                    # arrays unless the repeated-field encoding is explicit.
+                    form_arrays[field] = {"style": "form", "explode": True}
+        if form_arrays:
+            media_type["encoding"] = form_arrays
+
         return {
-            "content": {content_type: {"schema": schema}},
+            "content": {content_type: media_type},
             "required": required,
         }
 
