@@ -19,7 +19,6 @@ from ninja.params.models import (
     Param,
     Path,
     Query,
-    TModel,
     TModels,
     _MultiPartBody,
 )
@@ -187,8 +186,9 @@ class ViewSignature:
         flatten_map = {}
         arg_names: Any = {}
         for arg in args:
-            if is_pydantic_model(arg.annotation):
-                for name, path in self._model_flatten_map(arg.annotation, arg.alias):
+            model = _flattenable_model(arg.annotation)
+            if model is not None:
+                for name, path in self._model_flatten_map(model, arg.alias):
                     if name in flatten_map:
                         raise ConfigError(
                             f"Duplicated name: '{name}' in params: '{arg_names[name]}' & '{arg.name}'"
@@ -206,7 +206,9 @@ class ViewSignature:
 
         return flatten_map
 
-    def _model_flatten_map(self, model: TModel, prefix: str) -> Generator:
+    def _model_flatten_map(
+        self, model: type[pydantic.BaseModel], prefix: str
+    ) -> Generator:
         model = _unwrap_union_model(model)
         field: FieldInfo
         for attr, field in model.model_fields.items():
@@ -306,6 +308,18 @@ def _unwrap_union_model(annotation: Any) -> Any:
     return annotation
 
 
+def _flattenable_model(annotation: Any) -> Optional[type[pydantic.BaseModel]]:
+    # Import lazily because PatchDict depends on Schema, which imports signature utilities.
+    from ninja.patch_dict import ModelToDict
+
+    if get_origin(annotation) is Annotated:
+        annotation = get_args(annotation)[0]
+    annotation = _unwrap_union_model(annotation)
+    if isinstance(annotation, type) and issubclass(annotation, ModelToDict):
+        return annotation._wrapped_model
+    return annotation if is_pydantic_model(annotation) else None
+
+
 def is_pydantic_model(cls: Any) -> bool:
     try:
         origin = get_origin(cls)
@@ -392,14 +406,11 @@ def detect_collection_fields(
             for attr in path[1:]:
                 if hasattr(annotation_or_field, "annotation"):
                     annotation_or_field = annotation_or_field.annotation
-                annotation_or_field = _unwrap_union_model(annotation_or_field)
+                model = _flattenable_model(annotation_or_field)
+                assert model is not None
                 annotation_or_field = next(
-                    (
-                        a
-                        for a in annotation_or_field.model_fields.values()
-                        if a.alias == attr
-                    ),
-                    annotation_or_field.model_fields.get(attr),
+                    (a for a in model.model_fields.values() if a.alias == attr),
+                    model.model_fields.get(attr),
                 )  # pragma: no cover
 
                 annotation_or_field = getattr(
