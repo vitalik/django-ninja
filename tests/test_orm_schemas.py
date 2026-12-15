@@ -11,6 +11,7 @@ from util import pydantic_ref_fix
 from ninja import ModelSchema, Router, Schema
 from ninja.errors import ConfigError
 from ninja.orm import create_schema, register_field
+from ninja.orm.fields import FIELD_CLASS_TYPES
 from ninja.orm.shortcuts import L, S
 from ninja.testing import TestClient
 
@@ -42,6 +43,68 @@ def test_inheritance():
             "child_field": {"type": "string", "title": "Child Field"},
         },
         "required": ["parent_field", "parentmodel_ptr_id", "child_field"],
+    }
+
+
+def test_postgres_array_field_preserves_item_types():
+    class ArrayModel(models.Model):
+        counts = ps_fields.ArrayField(models.IntegerField(), default=list)
+        matrix = ps_fields.ArrayField(ps_fields.ArrayField(models.IntegerField()))
+        nullable_items = ps_fields.ArrayField(models.IntegerField(null=True))
+
+        class Meta:
+            app_label = "tests"
+
+    class ArraySchema(ModelSchema):
+        class Meta:
+            model = ArrayModel
+            fields = ["counts", "matrix", "nullable_items"]
+
+    result = ArraySchema.model_validate({
+        "counts": ["3", 4],
+        "matrix": [["5"]],
+        "nullable_items": ["6", None],
+    })
+    assert result.model_dump() == {
+        "counts": [3, 4],
+        "matrix": [[5]],
+        "nullable_items": [6, None],
+    }
+    properties = ArraySchema.model_json_schema()["properties"]
+    assert properties["counts"]["items"] == {"type": "integer"}
+    assert properties["matrix"]["items"] == {
+        "type": "array",
+        "items": {"type": "integer"},
+    }
+    assert properties["nullable_items"]["items"] == {
+        "anyOf": [{"type": "integer"}, {"type": "null"}]
+    }
+    with pytest.raises(pydantic.ValidationError) as exc:
+        ArraySchema.model_validate({
+            "counts": ["NaN"],
+            "matrix": [],
+            "nullable_items": [],
+        })
+    assert exc.value.errors()[0]["loc"] == ("counts", 0)
+
+
+def test_postgres_array_field_with_custom_base_type(monkeypatch):
+    class CustomField(models.Field):
+        pass
+
+    class CustomArrayModel(models.Model):
+        values = ps_fields.ArrayField(CustomField())
+
+        class Meta:
+            app_label = "tests"
+
+    fallback = create_schema(CustomArrayModel, name="UntypedCustomArray")
+    assert fallback.model_json_schema()["properties"]["values"]["items"] == {}
+
+    monkeypatch.setitem(FIELD_CLASS_TYPES, CustomField, int)
+    typed = create_schema(CustomArrayModel, name="TypedCustomArray")
+    assert typed.model_json_schema()["properties"]["values"]["items"] == {
+        "type": "integer"
     }
 
 
@@ -152,7 +215,11 @@ def test_all_fields():
             "timefield": {"type": "string", "format": "time", "title": "Timefield"},
             "urlfield": {"type": "string", "title": "Urlfield"},
             "uuidfield": {"type": "string", "format": "uuid", "title": "Uuidfield"},
-            "arrayfield": {"type": "array", "items": {}, "title": "Arrayfield"},
+            "arrayfield": {
+                "type": "array",
+                "items": {"type": "string"},
+                "title": "Arrayfield",
+            },
             "cicharfield": {"type": "string", "title": "Cicharfield"},
             "ciemailfield": {
                 "type": "string",
