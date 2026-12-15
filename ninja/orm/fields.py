@@ -119,7 +119,21 @@ def _lookup_python_type(field: DjangoField) -> Any:
         for klass in type(field).__mro__:
             if klass in FIELD_CLASS_TYPES:
                 return FIELD_CLASS_TYPES[klass]
-    return TYPES[field.get_internal_type()]
+    internal_type = field.get_internal_type()
+    python_type = TYPES[internal_type]
+    if internal_type == "ArrayField" and python_type is list:
+        # Resolve items without importing Django's optional postgres backend.
+        base_field = getattr(field, "base_field", None)
+        if base_field is not None:
+            try:
+                item_type = _lookup_python_type(base_field)
+            except KeyError:
+                # Keep the legacy untyped list for unknown custom base fields.
+                return list
+            if base_field.null:
+                item_type = Union[item_type, None]
+            return list[item_type]  # type: ignore[valid-type]
+    return python_type
 
 
 @no_type_check
