@@ -14,6 +14,7 @@ from django.http import HttpRequest, HttpResponse
 from django.urls import URLPattern, URLResolver, reverse
 from django.utils.module_loading import import_string
 
+from ninja.compatibility.db import get_atomic_requests_aliases
 from ninja.constants import NOT_SET, NOT_SET_TYPE
 from ninja.decorators import DecoratorMode
 from ninja.errors import (
@@ -709,8 +710,8 @@ class NinjaAPI:
 
 
 def _set_rollback() -> None:
-    for alias, settings_dict in connections.settings.items():
-        if settings_dict.get("ATOMIC_REQUESTS"):
-            db = connections[alias]
-            if db.in_atomic_block:
-                db.set_rollback(True)
+    "Mark ATOMIC_REQUESTS transactions for rollback (handled exceptions do not propagate)"
+    for alias in get_atomic_requests_aliases():
+        connection = connections[alias]
+        if connection.in_atomic_block:
+            connection.set_rollback(True)
