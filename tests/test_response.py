@@ -6,7 +6,7 @@ from typing import Union
 import pytest
 from django.http import HttpResponse
 from pydantic import BaseModel, HttpUrl, ValidationError
-from pydantic_core import Url
+from pydantic_core import MultiHostUrl, Url
 
 from ninja import Router
 from ninja.responses import Response
@@ -181,6 +181,12 @@ def test_pydantic_url():
     response = Response(data)
     response_data = json.loads(response.content)
     assert response_data == {"url": "https://django-ninja.dev/"}
+
+
+def test_pydantic_multi_host_url():
+    url = MultiHostUrl("postgresql://db1:5432,db2:5432/app")
+    response = Response({"url": url})
+    assert json.loads(response.content) == {"url": "postgresql://db1:5432,db2:5432/app"}
 
 
 def test_pydantic_httpurl():
