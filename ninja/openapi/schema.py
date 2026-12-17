@@ -1,3 +1,4 @@
+import copy
 import itertools
 import re
 from collections.abc import Generator
@@ -225,7 +226,7 @@ class OpenAPISchema(dict):
         properties = schema["properties"]
 
         if "$defs" in schema:
-            self.add_schema_definitions(schema["$defs"])
+            self.add_schema_definitions(copy.deepcopy(schema["$defs"]))
 
         for name, details in properties.items():
             is_required = name in required
