@@ -119,7 +119,23 @@ def _lookup_python_type(field: DjangoField) -> Any:
         for klass in type(field).__mro__:
             if klass in FIELD_CLASS_TYPES:
                 return FIELD_CLASS_TYPES[klass]
-    return TYPES[field.get_internal_type()]
+    python_type = TYPES[field.get_internal_type()]
+    if python_type is list and hasattr(field, "base_field"):
+        # postgres ArrayField (detected without importing django.contrib.postgres)
+        return list[_array_item_type(field.base_field)]  # type: ignore[misc]
+    return python_type
+
+
+def _array_item_type(base_field: DjangoField) -> Any:
+    try:
+        item_type = _lookup_python_type(base_field)
+    except KeyError:
+        return Any  # unknown custom base field: items stay untyped
+    if item_type is AnyObject:
+        return Any  # JSONField items can hold any JSON value, not only objects
+    if base_field.null:
+        return Union[item_type, None]
+    return item_type
 
 
 @no_type_check
