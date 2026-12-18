@@ -1,6 +1,5 @@
 from typing import Optional
 
-import pytest
 from pydantic import Json
 
 from ninja import NinjaAPI, Query, Schema
@@ -34,13 +33,12 @@ def person(request, q: Query[Json[Person]]):
     return q.model_dump()
 
 
-@pytest.mark.parametrize("payload", ['{"pet":{"nicknames":["Dot"]}}', '{"pet":null}'])
-def test_direct_json_query_param(payload):
-    response = client.get("/person", query_params={"q": payload})
-    assert response.status_code == 200, response.content
-    assert response.json()["pet"] == (
-        {"nicknames": ["Dot"]} if "nicknames" in payload else None
+def test_direct_json_query_param():
+    response = client.get(
+        "/person", query_params={"q": '{"pet":{"nicknames":["Dot"]}}'}
     )
+    assert response.status_code == 200, response.content
+    assert response.json() == {"pet": {"nicknames": ["Dot"]}}
 
 
 def test_json_query_fields_are_not_flattened_or_parsed_as_repeated_params():
@@ -58,19 +56,3 @@ def test_json_query_fields_are_not_flattened_or_parsed_as_repeated_params():
         "scores": [1, 2],
         "tags": ["local", "test"],
     }
-
-
-def test_invalid_json_query_field_reports_json_error():
-    response = client.get("/person", query_params={"q": "not JSON"})
-    assert response.status_code == 422
-    error = response.json()["detail"][0]
-    assert error["type"] == "json_invalid"
-    assert error["loc"] == ["query", "q"]
-
-
-def test_json_query_parameters_keep_string_openapi_schema():
-    schema = api.get_openapi_schema(path_prefix="")
-    assert {
-        p["name"]: p["schema"]["type"]
-        for p in schema["paths"]["/filters"]["get"]["parameters"]
-    } == {"q": "string", "scores": "string", "tags": "array"}

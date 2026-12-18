@@ -256,3 +256,6 @@ def items(request, filters: Query[Json[Filters]]):
 
 Send the object as a URL-encoded query value, for example
 `?filters=%7B%22tags%22%3A%5B%22new%22%5D%7D`.
+
+A `Json[T]` field inside a `Query[Schema]` works the same way: the field is read
+from one query parameter and decoded by Pydantic.
