@@ -1,3 +1,4 @@
+import weakref
 from collections.abc import Sequence
 from typing import (
     TYPE_CHECKING,
@@ -47,6 +48,11 @@ class NinjaAPI:
     """
     Ninja API
     """
+
+    # every NinjaAPI alive, by id() so that an instance need not be hashable:
+    # in an OpenAPI document, a schema used only by other instances gives no
+    # schema name suffix (#1668)
+    _instances: "dict[int, weakref.ref[NinjaAPI]]" = {}
 
     def __init__(
         self,
@@ -120,6 +126,15 @@ class NinjaAPI:
 
         self.default_router = default_router or Router()
         self.add_router("", self.default_router)
+
+        instances, key = NinjaAPI._instances, id(self)
+
+        def forget(ref: "weakref.ref[NinjaAPI]") -> None:
+            # unless a later instance with the same id holds the key
+            if instances.get(key) is ref:  # pragma: no branch
+                del instances[key]
+
+        instances[key] = weakref.ref(self, forget)
 
     def get(
         self,
