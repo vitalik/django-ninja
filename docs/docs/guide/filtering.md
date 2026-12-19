@@ -62,6 +62,29 @@ def list_books(request, filters: Query[BookFilterSchema]):
     return Book.objects.filter(q)
 ```
 
+On Python 3.12+, you can also put a repeated-value filter and its lookup in a
+named type alias. For example, `?name=Hobbit&name=Silmarillion` passes both names
+to the `name__in` lookup:
+
+```python
+from typing import Annotated
+
+from ninja import FilterLookup, FilterSchema
+
+type BookNames = Annotated[list[str] | None, FilterLookup("name__in")]
+
+
+class BookFilterSchema(FilterSchema):
+    name: BookNames = None
+```
+
+Use the non-generic alias as the entire annotation of a schema field, as shown
+above. For an optional field, put the union inside the alias and set the field
+default to `None`; annotating the field as `BookNames | None` is not covered by
+this support. It also does not cover parameterized aliases such as
+`Names[str]` or aliases used directly as a view parameter such as
+`names: Query[BookNames]`.
+
 ## Custom lookups with `FilterLookup`
 
 By default, a field's name is used as the lookup: `name: str | None = None` becomes

@@ -8,6 +8,7 @@ from pydantic.fields import FieldInfo
 
 from .constants import NOT_SET
 from .schema import Schema
+from .utils import inspect_field_annotation
 
 # XOR is available only in Django 4.1+: https://docs.djangoproject.com/en/4.1/ref/models/querysets/#xor
 ExpressionConnector = Literal["AND", "OR", "XOR"]
@@ -83,12 +84,10 @@ class FilterSchema(Schema):
     def _get_filter_lookup(
         self, field_name: str, field_info: FieldInfo
     ) -> Optional[FilterLookup]:
-        if not hasattr(field_info, "metadata") or not field_info.metadata:
-            return None
-
+        _, alias_metadata = inspect_field_annotation(field_info.annotation)
         filter_lookups = [
             metadata_item
-            for metadata_item in field_info.metadata
+            for metadata_item in (*field_info.metadata, *alias_metadata)
             if isinstance(metadata_item, FilterLookup)
         ]
 
