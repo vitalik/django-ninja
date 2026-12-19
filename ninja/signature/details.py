@@ -1,7 +1,7 @@
 import inspect
 import warnings
 from collections import defaultdict, namedtuple
-from collections.abc import Generator
+from collections.abc import Generator, Iterable
 from typing import Annotated, Any, Callable, Optional, get_args, get_origin
 
 import pydantic
@@ -187,7 +187,9 @@ class ViewSignature:
         arg_names: Any = {}
         for arg in args:
             model = _flattenable_model(arg.annotation)
-            if model is not None:
+            if model is not None and not _has_json_metadata(
+                get_args(arg.annotation)[1:]
+            ):
                 for name, path in self._model_flatten_map(model, arg.alias):
                     if name in flatten_map:
                         raise ConfigError(
@@ -214,7 +216,9 @@ class ViewSignature:
         for attr, field in model.model_fields.items():
             field_name = field.alias or attr
             name = f"{prefix}{self.FLATTEN_PATH_SEP}{field_name}"
-            if is_pydantic_model(field.annotation):
+            if is_pydantic_model(field.annotation) and not _has_json_metadata(
+                field.metadata
+            ):
                 yield from self._model_flatten_map(field.annotation, name)  # type: ignore
             else:
                 yield field_name, name
@@ -297,6 +301,11 @@ class ViewSignature:
         return FuncParam(
             name, param_source.alias or name, param_source, annotation, is_collection
         )
+
+
+def _has_json_metadata(metadata: Iterable[Any]) -> bool:
+    """A Pydantic Json field expects one encoded string, regardless of its inner type."""
+    return any(isinstance(item, pydantic.Json) for item in metadata)
 
 
 def _unwrap_union_model(annotation: Any) -> Any:
@@ -417,7 +426,8 @@ def detect_collection_fields(
                     annotation_or_field, "outer_type_", annotation_or_field
                 )
 
-            # if hasattr(annotation_or_field, "annotation"):
+            if _has_json_metadata(annotation_or_field.metadata):
+                continue
             annotation_or_field = annotation_or_field.annotation
 
             if is_collection_type(annotation_or_field):
