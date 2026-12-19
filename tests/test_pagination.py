@@ -27,6 +27,33 @@ api = NinjaAPI()
 ITEMS = list(range(100))
 
 
+class PageNumberIn(Schema):
+    page: int | None = None
+
+
+class PageNumberOut(Schema):
+    count: int
+    next: str | None
+    previous: str | None
+    results: list[Any]
+
+
+class AssignedSchemaPagination(PageNumberPagination):
+    """Assign unrelated Schema subclasses, as in issue #1873."""
+
+    items_attribute = "results"
+    Input = PageNumberIn
+    Output = PageNumberOut
+
+    def paginate_queryset(self, items, pagination: PageNumberIn, **params):
+        return {
+            "results": items[:5],
+            "count": self._items_count(items),
+            "next": None,
+            "previous": None,
+        }
+
+
 class CustomPagination(PaginationBase):
     # only offset param, defaults to 5 per page
     class Input(Schema):
@@ -881,3 +908,27 @@ def test_paginated_pipe_unions_get_their_own_schemas():
     assert _paged_response_ref(schema, "/foo2-or-bar2") == (
         "#/components/schemas/PagedFoo2OrBar2"
     )
+
+
+def test_assigned_schema_paginator():
+    class Api(NinjaAPI):
+        pass
+
+    api = Api()
+
+    @api.get("/pages", response=list[int])
+    @paginate(AssignedSchemaPagination)
+    def view(request):
+        return ITEMS
+
+    client = TestClient(api)
+    response = client.get("/pages")
+    assert response.status_code == 200
+    assert response.json()["results"] == ITEMS[:5]
+    assert response.json()["count"] == 100
+    assert AssignedSchemaPagination.Input is PageNumberIn
+    assert AssignedSchemaPagination.Output is PageNumberOut
+    schema = api.get_openapi_schema()
+    # The assigned schema name is published, not the nested class name "Input".
+    params = schema["paths"]["/api/pages"]["get"]["parameters"]
+    assert any(p.get("name") == "page" for p in params)
