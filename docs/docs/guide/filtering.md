@@ -78,6 +78,13 @@ class BookFilterSchema(FilterSchema):
     name: BookNames = None
 ```
 
+Use the non-generic alias as the entire annotation of a schema field, as shown
+above. For an optional field, put the union inside the alias and set the field
+default to `None`; annotating the field as `BookNames | None` is not covered by
+this support. It also does not cover parameterized aliases such as
+`Names[str]` or aliases used directly as a view parameter such as
+`names: Query[BookNames]`.
+
 ## Custom lookups with `FilterLookup`
 
 By default, a field's name is used as the lookup: `name: str | None = None` becomes
