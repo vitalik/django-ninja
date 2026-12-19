@@ -203,6 +203,37 @@ def update_group(request, pk: int, payload: PatchDict[GroupSchema]):
 Here `payload` is a `dict` validated against `GroupSchema`, containing only the keys present in
 the request body.
 
+### Typed patch payloads with a missing value
+
+To keep a validated object rather than a dictionary, set `patch = True` on
+the schema's `Meta`. This option requires Pydantic 2.12 or later and uses its
+experimental `MISSING` sentinel. It does not change the dependency requirements
+for ordinary schemas.
+
+```python
+from pydantic.experimental.missing_sentinel import MISSING
+from ninja import ModelSchema
+
+class ArticlePatch(ModelSchema):
+    class Meta:
+        model = Article  # the model's summary field permits NULL
+        fields = ["title", "summary"]
+        patch = True
+
+@api.patch("/articles/{pk}")
+def update_article(request, pk: int, payload: ArticlePatch):
+    if payload.summary is not MISSING:
+        # A supplied null is None; an omitted summary is MISSING.
+        update_summary(pk, payload.summary)
+    return {"updated": list(payload.model_dump())}
+```
+
+Omitted fields use `MISSING` instead of their usual defaults, and
+`model_dump()` omits them while retaining explicit `None`. PATCH mode does not
+make fields nullable by itself: values that are sent are validated against the
+usual schema types and constraints. The sentinel is not part of the JSON schema
+or wire format.
+
 ## Overriding and adding fields
 
 To change the type of a generated field, or add a field that doesn't exist on the model, declare
