@@ -16,7 +16,7 @@ from ninja.utils import is_optional_type
 
 
 class ModelToDict(dict):
-    _wrapped_model: Any = None
+    _wrapped_model: type[BaseModel]
     _wrapped_model_dump_params: dict[str, Any] = {}
 
     @classmethod

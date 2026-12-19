@@ -296,6 +296,12 @@ A request with `{"price": 250.00}` produces `payload == {"price": 250.0}` —
 only the field that was actually sent — regardless of how many fields
 `ItemPatch` declares.
 
+For form submissions, use `Form[PatchDict[ItemPatch]]` instead of
+`PatchDict[ItemPatch]`. Send individual form fields (such as `price`),
+not a field named after the view argument. Omitted fields are still left out
+of the resulting dictionary. For multipart `PUT` and `PATCH` requests,
+enable the [request files middleware](files.md#requestfiles-with-put-and-patch).
+
 ## Automatic docs and editor support
 
 The JSON Schema for every body parameter is included in the generated OpenAPI
