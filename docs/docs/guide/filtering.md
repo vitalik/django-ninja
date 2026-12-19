@@ -62,6 +62,22 @@ def list_books(request, filters: Query[BookFilterSchema]):
     return Book.objects.filter(q)
 ```
 
+On Python 3.12+, you can also put a repeated-value filter and its lookup in a
+named type alias. For example, `?name=Hobbit&name=Silmarillion` passes both names
+to the `name__in` lookup:
+
+```python
+from typing import Annotated
+
+from ninja import FilterLookup, FilterSchema
+
+type BookNames = Annotated[list[str] | None, FilterLookup("name__in")]
+
+
+class BookFilterSchema(FilterSchema):
+    name: BookNames = None
+```
+
 ## Custom lookups with `FilterLookup`
 
 By default, a field's name is used as the lookup: `name: str | None = None` becomes
