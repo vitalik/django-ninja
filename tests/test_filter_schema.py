@@ -1,11 +1,15 @@
+from sys import version_info
 from typing import Annotated, Optional
 
 import pytest
 from django.core.exceptions import ImproperlyConfigured
 from django.db.models import Q, QuerySet
-from pydantic import Field
+from pydantic import Field, Json
+from typing_extensions import TypeAliasType
 
-from ninja import FilterConfigDict, FilterLookup, FilterSchema
+from ninja import FilterConfigDict, FilterLookup, FilterSchema, Query, Router
+from ninja.testing import TestClient
+from ninja.utils import inspect_field_annotation
 
 
 class FakeQS(QuerySet):
@@ -420,3 +424,72 @@ def test_pydantic_field_with_extra_warns():
         assert issubclass(w[0].category, DeprecationWarning)
         assert "deprecated" in str(w[0].message).lower()
         assert "FilterLookup" in str(w[0].message)
+
+
+NameList = TypeAliasType(
+    "NameList", Annotated[Optional[list[str]], FilterLookup("name__in")]
+)
+NameListAlias = TypeAliasType("NameListAlias", NameList)
+JSONList = TypeAliasType("JSONList", Json[list[int]])
+Keyword = TypeAliasType("Keyword", str)
+
+
+@pytest.mark.parametrize(
+    "use_type_statement",
+    [
+        False,
+        pytest.param(
+            True,
+            marks=pytest.mark.skipif(
+                version_info < (3, 12), reason="requires the type statement"
+            ),
+        ),
+    ],
+)
+def test_query_filters_with_named_type_aliases(use_type_statement):
+    name_list_alias = NameListAlias
+    if use_type_statement:
+        namespace = {"Annotated": Annotated, "FilterLookup": FilterLookup}
+        exec(
+            'type Names = Annotated[list[str] | None, FilterLookup("name__in")]\n'
+            "type NamesAlias = Names",
+            namespace,
+        )
+        name_list_alias = namespace["NamesAlias"]
+
+    class BookFilter(FilterSchema):
+        name: name_list_alias = None
+
+    class ControlFilter(FilterSchema):
+        payload: JSONList
+        keyword: Keyword
+
+    router = Router()
+
+    @router.get("/names")
+    def names(request, filters: Query[BookFilter]):
+        return filters.get_filter_expression().children
+
+    @router.get("/controls")
+    def controls(request, filters: Query[ControlFilter]):
+        return filters.model_dump()
+
+    client = TestClient(router)
+    response = client.get("/names?name=Test&name=Test%201")
+    assert response.status_code == 200, response.content
+    assert response.json() == [["name__in", ["Test", "Test 1"]]]
+    assert client.get("/names?name=Test").json() == [["name__in", ["Test"]]]
+    assert client.get("/names").json() == []
+
+    response = client.get("/controls?payload=%5B1%2C2%5D&keyword=first&keyword=last")
+    assert response.status_code == 200, response.content
+    assert response.json() == {"payload": [1, 2], "keyword": "last"}
+
+
+@pytest.mark.skipif(version_info < (3, 12), reason="requires the type statement")
+def test_inspection_leaves_recursive_and_unresolved_aliases_unchanged():
+    namespace = {}
+    exec("type Recursive = Recursive\ntype Unresolved = Missing", namespace)
+    for name in ("Recursive", "Unresolved"):
+        alias = namespace[name]
+        assert inspect_field_annotation(alias) == (alias, [])

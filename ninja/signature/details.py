@@ -24,7 +24,7 @@ from ninja.params.models import (
     _MultiPartBody,
 )
 from ninja.signature.utils import get_path_param_names, get_typed_signature
-from ninja.utils import is_optional_type
+from ninja.utils import inspect_field_annotation, is_optional_type
 
 __all__ = [
     "ViewSignature",
@@ -415,10 +415,12 @@ def detect_collection_fields(
                     annotation_or_field, "outer_type_", annotation_or_field
                 )
 
-            if _has_json_metadata(annotation_or_field.metadata):
+            annotation, alias_metadata = inspect_field_annotation(
+                annotation_or_field.annotation
+            )
+            if _has_json_metadata([*annotation_or_field.metadata, *alias_metadata]):
                 continue
-            annotation_or_field = annotation_or_field.annotation
 
-            if is_collection_type(annotation_or_field):
+            if is_collection_type(annotation):
                 result.append(path[-1])
     return result
