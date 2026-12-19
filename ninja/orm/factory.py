@@ -1,10 +1,13 @@
 import itertools
 from collections.abc import Iterator
-from typing import Any, Optional, Union
+from typing import Annotated, Any, Optional, Union
 
 from django.db.models import Field as DjangoField
 from django.db.models import ForeignObjectRel, Model
+from pydantic import Field
 from pydantic import create_model as create_pydantic_model
+from pydantic.fields import FieldInfo
+from pydantic_core import PydanticUndefined
 
 from ninja.compatibility.util import PYDANTIC_FIELDS_ATTR
 from ninja.errors import ConfigError
@@ -26,7 +29,44 @@ from ninja.schema import Schema
 
 __all__ = ["SchemaFactory", "factory", "create_schema"]
 
-SchemaKey = tuple[type[Model], str, int, str, str, str, str, type[Schema]]
+SchemaKey = tuple[type[Model], str, int, str, str, str, str, type[Schema], bool]
+
+
+def _patch_fields(
+    definitions: dict[str, tuple[Any, Any]],
+) -> dict[str, tuple[Any, Any]]:
+    # Import only for opt-in schemas so older Pydantic releases still work.
+    try:
+        from pydantic.experimental.missing_sentinel import MISSING
+    except ImportError as exc:
+        raise ConfigError("PATCH schemas require Pydantic 2.12 or newer.") from exc
+
+    def missing_default() -> Any:
+        return MISSING
+
+    result = {}
+    for name, (annotation, default) in definitions.items():
+        field = FieldInfo.from_annotated_attribute(annotation, default)
+        value_type: Any = field.annotation
+        metadata = field.metadata
+        # Discriminate the original union, not the sentinel branch.
+        if field.discriminator is not None:
+            metadata = [*metadata, Field(discriminator=field.discriminator)]
+        if metadata:
+            value_type = Annotated[(value_type, *metadata)]
+        patch_type: Any = Union[value_type, MISSING]
+        patch_field = FieldInfo.merge_field_infos(
+            field,
+            Field(
+                default_factory=missing_default,
+                validate_default=False,
+                discriminator=None,
+            ),
+            default=PydanticUndefined,
+        )
+        patch_field.metadata = []
+        result[name] = (patch_type, patch_field)
+    return result
 
 
 class SchemaFactory:
@@ -45,6 +85,7 @@ class SchemaFactory:
         optional_fields: Optional[list[str]] = None,
         custom_fields: Optional[list[tuple[str, Any, Any]]] = None,
         base_class: type[Schema] = Schema,
+        patch: bool = False,
     ) -> type[Schema]:
         name = name or model.__name__
 
@@ -60,6 +101,7 @@ class SchemaFactory:
             optional_fields,
             custom_fields,
             base_class,
+            patch,
         )
         if key in self.schemas:
             return self.schemas[key]
@@ -85,6 +127,8 @@ class SchemaFactory:
                     optional=optional_fields and (fld.name in optional_fields),
                 )
         definitions.update(declared)  # the rest of the declared fields go last
+        if patch:
+            definitions = _patch_fields(definitions)
 
         if name in self.schema_names:
             name = self._get_unique_name(name)
@@ -129,6 +173,7 @@ class SchemaFactory:
         optional_fields: Optional[Union[list[str], str]],
         custom_fields: Optional[list[tuple[str, str, Any]]],
         base_class: type[Schema],
+        patch: bool,
     ) -> SchemaKey:
         "returns a hashable value for all given parameters"
         # TODO: must be a test that compares all kwargs from init to get_key
@@ -141,6 +186,7 @@ class SchemaFactory:
             str(optional_fields),
             str(custom_fields),
             base_class,
+            patch,
         )
 
     def _get_unique_name(self, name: str) -> str:

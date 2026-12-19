@@ -19,6 +19,7 @@ class MetaConf:
     fields: Optional[list[str]] = None
     exclude: Union[list[str], str, None] = None
     fields_optional: Union[list[str], str, None] = None
+    patch: bool = False
 
     @staticmethod
     def from_schema_class(name: str, namespace: dict) -> "MetaConf":
@@ -40,6 +41,7 @@ class MetaConf:
             fields = getattr(meta, "fields", None)
             exclude = getattr(meta, "exclude", None)
             optional_fields = getattr(meta, "fields_optional", None)
+            patch = getattr(meta, "patch", False)
 
         else:
             raise ConfigError(f"ModelSchema class '{name}' requires a 'Meta' subclass")
@@ -61,6 +63,7 @@ class MetaConf:
             fields=fields,
             exclude=exclude,
             fields_optional=optional_fields,
+            patch=patch,
         )
 
 
@@ -131,6 +134,7 @@ class ModelSchemaMetaclass(ResolverMetaclass):
                     optional_fields=meta_conf.fields_optional,
                     custom_fields=custom_fields,
                     base_class=cls,
+                    patch=meta_conf.patch,
                 )
                 model_schema.__doc__ = cls.__doc__
                 return model_schema
