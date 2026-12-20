@@ -58,7 +58,7 @@ class NinjaAPI:
         docs: DocsBase = Swagger(),
         docs_url: Optional[str] = "/docs",
         docs_decorator: Optional[Callable[[TCallable], TCallable]] = None,
-        servers: Optional[list[DictStrAny]] = None,
+        docs_auth: Union[bool, Callable[..., Any], Sequence[Callable[..., Any]], NOT_SET_TYPE] = NOT_SET,        servers: Optional[list[DictStrAny]] = None,
         urls_namespace: Optional[str] = None,
         auth: Optional[
             Union[Sequence[Callable[..., Any]], Callable[..., Any], NOT_SET_TYPE]
@@ -78,7 +78,7 @@ class NinjaAPI:
             openapi_url: The relative URL to serve the openAPI spec.
             openapi_extra: Additional attributes for the openAPI spec.
             docs_url: The relative URL to serve the API docs.
-            servers: List of target hosts used in openAPI spec.
+            docs_auth (bool | Callable | Sequence[Callable] | NOT_SET): Run the API auth callbacks on the openapi/docs views. ``True`` reuses the API ``auth``, a callable or sequence of callables uses custom callbacks. ``NOT_SET`` (default) keeps the docs public.            servers: List of target hosts used in openAPI spec.
             auth (Callable[..., Any] | Sequence[Callable[..., Any]] | NOT_SET | None): Authentication class
             renderer: Default response renderer
             parser: Default request parser
@@ -90,6 +90,7 @@ class NinjaAPI:
         self.docs = docs
         self.docs_url = docs_url
         self.docs_decorator = docs_decorator
+        self.docs_auth = docs_auth
         self.servers = servers or []
         self.urls_namespace = urls_namespace or f"api-{self.version}"
         self.renderer = renderer or JSONRenderer()
