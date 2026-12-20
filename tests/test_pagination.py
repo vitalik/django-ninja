@@ -28,13 +28,13 @@ ITEMS = list(range(100))
 
 
 class PageNumberIn(Schema):
-    page: int | None = None
+    page: Optional[int] = None
 
 
 class PageNumberOut(Schema):
     count: int
-    next: str | None
-    previous: str | None
+    next: Optional[str]
+    previous: Optional[str]
     results: list[Any]
 
 
