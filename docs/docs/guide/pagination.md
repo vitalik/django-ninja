@@ -170,9 +170,7 @@ Input parameters:
 Constructor arguments:
 
 - `ordering` - tuple of field names the queryset is sorted by, `-` prefix for
-  descending. The first field is used to encode the cursor position and
-  should be unique (or close to it) - a creation timestamp works well.
-  Defaults to `("-pk",)` (`NINJA_PAGINATION_DEFAULT_ORDERING`).
+  descending. Defaults to `("-pk",)` (`NINJA_PAGINATION_DEFAULT_ORDERING`).
 - `page_size` - default page size. Defaults to `NINJA_PAGINATION_PER_PAGE`
   (100).
 - `max_page_size` - upper bound for a client-supplied `page_size`. Defaults
@@ -181,6 +179,12 @@ Constructor arguments:
 ```python hl_lines="2"
 @api.get("/users", response=list[UserSchema])
 @paginate(CursorPagination, ordering=("date_joined", "id"), page_size=20)
+In this example, the cursor stores both `date_joined` and `id` to avoid
+increasing offsets when multiple users share the same timestamp.
+
+Composite cursors require at least two direct, non-nullable model fields,
+with a unique final field. Orderings involving nullable fields, relations,
+or nested lookups (`__`) fall back to the existing cursor pagination behavior.
 def list_users(request):
     return User.objects.all()
 ```
