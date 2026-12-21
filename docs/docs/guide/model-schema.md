@@ -81,8 +81,12 @@ One of `fields` or `exclude` is required - `ModelSchema` refuses to build a sche
 
 Foreign keys and many-to-many fields are supported out of the box:
 
-- A `ForeignKey` becomes the type of the related model's primary key (`int` by default).
-- A `ManyToManyField` becomes a `list` of that primary-key type.
+- A `ForeignKey` uses the type of its target field (the primary key unless you set `to_field`).
+- A `ManyToManyField` becomes a `list` of the related model's primary-key type.
+
+If the primary key is itself a `OneToOneField`, Ninja follows the relation to the
+underlying field. For example, a profile keyed by a user's UUID produces UUIDs for
+both the profile ID and references to it.
 
 ```python hl_lines="9-10"
 from django.contrib.auth.models import User

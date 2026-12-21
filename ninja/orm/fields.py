@@ -10,7 +10,7 @@ from typing import (
 )
 from uuid import UUID
 
-from django.db.models import ManyToManyField
+from django.db.models import ForeignKey, ManyToManyField
 from django.db.models.fields import Field as DjangoField
 from pydantic import AfterValidator, IPvAnyAddress
 from pydantic.fields import FieldInfo
@@ -119,7 +119,13 @@ def _lookup_python_type(field: DjangoField) -> Any:
         for klass in type(field).__mro__:
             if klass in FIELD_CLASS_TYPES:
                 return FIELD_CLASS_TYPES[klass]
-    python_type = TYPES[field.get_internal_type()]
+    internal_type = field.get_internal_type()
+    if isinstance(field, ForeignKey) and internal_type not in TYPES:
+        # A primary key can itself be a OneToOneField (e.g. multi-table
+        # inheritance). Django resolves the chain to the stored column type.
+        column = field.get_col(field.model._meta.db_table)
+        return _lookup_python_type(column.output_field)
+    python_type = TYPES[internal_type]
     if python_type is list and hasattr(field, "base_field"):
         # postgres ArrayField (detected without importing django.contrib.postgres)
         return list[_array_item_type(field.base_field)]  # type: ignore[misc]
