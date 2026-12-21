@@ -283,3 +283,28 @@ def test_foreign_key_to_field_type():
         "by_uid_id": uuid.UUID(int=1),
         "one_by_slug_id": "world",
     }
+
+
+def test_reference_to_one_to_one_primary_key():
+    class RfProfile(models.Model):
+        account = models.OneToOneField(
+            RfSlugged, to_field="slug", primary_key=True, on_delete=models.CASCADE
+        )
+
+        class Meta:
+            app_label = "tests"
+
+    class RfTeam(models.Model):
+        owner = models.ForeignKey(RfProfile, on_delete=models.CASCADE)
+        members = models.ManyToManyField(RfProfile)
+
+        class Meta:
+            app_label = "tests"
+
+    Schema = create_schema(RfTeam, fields=["owner", "members"])
+    props = Schema.model_json_schema()["properties"]
+    assert props["owner_id"]["type"] == "string"
+    assert props["members"]["items"] == {"type": "string"}
+    team = Schema.model_validate({"owner_id": "alice", "members": ["bob"]})
+    assert team.owner == "alice"
+    assert team.members == ["bob"]
