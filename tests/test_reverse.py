@@ -12,3 +12,19 @@ from django.urls import reverse
 )
 def test_reverse(view_name, path):
     assert reverse(f"api-3.0.0:{view_name}") == path
+
+
+@pytest.mark.parametrize(
+    "method, view_name",
+    [
+        ("get", "api-3.0.0:foobar"),
+        ("post", "api-3.0.0:post_foobar"),
+        ("put", "api-3.0.0:foobar_put"),
+    ],
+)
+def test_resolver_match_names_the_called_operation(client, method, view_name):
+    response = getattr(client, method)("/api/v3/foobar")
+    assert response.status_code == 200
+    match = response.wsgi_request.resolver_match
+    assert match.view_name == view_name
+    assert match.url_name == view_name.split(":")[1]
