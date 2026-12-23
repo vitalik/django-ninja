@@ -682,9 +682,15 @@ class NinjaAPI:
             model = context.model
             e = context.pydantic_validation_error
             for i in e.errors(include_url=False):
-                i["loc"] = (
-                    model.__ninja_param_source__,
-                ) + model.__ninja_flatten_map_reverse__.get(i["loc"], i["loc"])
+                loc = i["loc"]
+                # Pydantic can append list indices or union branches to a field path.
+                if model.__ninja_flatten_map_reverse__:
+                    for end in range(1, len(loc) + 1):
+                        field = model.__ninja_flatten_map_reverse__.get(loc[:end])
+                        if field is not None:
+                            loc = field + loc[end:]
+                            break
+                i["loc"] = (model.__ninja_param_source__,) + loc
                 # removing pydantic hints
                 del i["input"]  # type: ignore
                 if (
