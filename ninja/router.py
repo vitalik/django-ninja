@@ -184,6 +184,7 @@ class BoundRouter:
                     # Apply url_name_prefix if specified
                     if self.url_name_prefix and url_name:
                         url_name = f"{self.url_name_prefix}_{url_name}"
+                    operation.url_name = url_name
 
                 yield django_path(route, path_view.get_view(), name=url_name)
 
