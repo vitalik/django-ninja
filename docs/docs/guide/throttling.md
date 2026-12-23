@@ -110,6 +110,26 @@ NINJA_DEFAULT_THROTTLE_RATES = {
 
 These are the built-in defaults, so `AnonRateThrottle()`, `UserRateThrottle()` and `AuthRateThrottle()` all work out of the box without passing a rate — override the settings dict to change them project-wide.
 
+### Separate scopes per route
+
+By default, all instances of the same throttle class share one scope (for example, `"anon"`), so their counters share the same cache key (`throttle_anon_<ident>`) across routes. Pass `scope=` to give an operation or router its own independent bucket:
+
+```python
+from ninja.throttling import AnonRateThrottle
+
+
+@api.post("/expensive", throttle=[AnonRateThrottle("3/hour", scope="expensive")])
+def expensive(request):
+    ...
+
+
+@api.get("/cheap", throttle=[AnonRateThrottle("100/hour", scope="cheap")])
+def cheap(request):
+    ...
+```
+
+If you omit `rate` and pass only `scope=`, the rate is looked up from `NINJA_DEFAULT_THROTTLE_RATES[scope]`. If you omit `scope`, the class default scope is preserved.
+
 ### Client IP and `NINJA_NUM_PROXIES`
 
 `AnonRateThrottle` and the "fall back to IP" branches of the other throttles use `get_ident()`, which reads `HTTP_X_FORWARDED_FOR` / `REMOTE_ADDR`. If your API sits behind a known number of trusted reverse proxies, set `NINJA_NUM_PROXIES` so the real client IP is extracted from `X-Forwarded-For` correctly instead of picking up a proxy's address:

@@ -417,3 +417,80 @@ async def test_async_view_runs_throttles_outside_event_loop():
 
     resp = await TestAsyncClient(api).get("/check")
     assert resp.status_code == 200
+
+
+def test_throttle_custom_scope_isolates_routes():
+    expensive_th = AnonRateThrottle("2/m", scope="expensive")
+    cheap_th = AnonRateThrottle("10/m", scope="cheap")
+    set_throttle_timer(expensive_th, 0)
+    set_throttle_timer(cheap_th, 0)
+
+    api = NinjaAPI()
+
+    @api.post("/expensive", throttle=[expensive_th])
+    def expensive(request):
+        return "expensive"
+
+    @api.get("/cheap", throttle=[cheap_th])
+    def cheap(request):
+        return "cheap"
+
+    client = TestClient(api)
+
+    for _ in range(4):
+        assert client.get("/cheap").status_code == 200
+
+    assert client.post("/expensive").status_code == 200
+    assert client.post("/expensive").status_code == 200
+    assert client.post("/expensive").status_code == 429
+
+    # Exhausting "expensive" does not affect "cheap"
+    assert client.get("/cheap").status_code == 200
+
+    request = build_request()
+    request.auth = None
+    assert expensive_th.get_cache_key(request) == "throttle_expensive_8.8.8.8"
+    assert cheap_th.get_cache_key(request) == "throttle_cheap_8.8.8.8"
+
+
+def test_throttle_custom_scope_user_and_auth():
+    user_a = UserRateThrottle("1/m", scope="user_a")
+    user_b = UserRateThrottle("1/m", scope="user_b")
+    auth_a = AuthRateThrottle("1/m", scope="auth_a")
+    auth_b = AuthRateThrottle("1/m", scope="auth_b")
+    for th in (user_a, user_b, auth_a, auth_b):
+        set_throttle_timer(th, 0)
+
+    request = build_request()
+    request.user.is_authenticated = True
+    request.user.pk = 42
+    request.auth = "token-value"
+
+    assert user_a.allow_request(request) is True
+    assert user_a.allow_request(request) is False
+    assert user_b.allow_request(request) is True
+    assert user_a.get_cache_key(request) == "throttle_user_a_42"
+    assert user_b.get_cache_key(request) == "throttle_user_b_42"
+
+    assert auth_a.allow_request(request) is True
+    assert auth_a.allow_request(request) is False
+    assert auth_b.allow_request(request) is True
+    assert auth_a.get_cache_key(request).startswith("throttle_auth_a_")
+    assert auth_b.get_cache_key(request).startswith("throttle_auth_b_")
+
+
+def test_throttle_custom_scope_uses_throttle_rates(monkeypatch):
+    monkeypatch.setitem(SimpleRateThrottle.THROTTLE_RATES, "custom_scope", "5/m")
+    th = AnonRateThrottle(scope="custom_scope")
+    assert th.scope == "custom_scope"
+    assert th.rate == "5/m"
+    assert (th.num_requests, th.duration) == (5, 60)
+
+    with pytest.raises(ImproperlyConfigured, match="unknown_scope"):
+        AnonRateThrottle(scope="unknown_scope")
+
+
+def test_throttle_default_scope_unchanged():
+    assert AnonRateThrottle("1/s").scope == "anon"
+    assert AuthRateThrottle("1/s").scope == "auth"
+    assert UserRateThrottle("1/s").scope == "user"
