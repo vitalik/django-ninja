@@ -236,6 +236,58 @@ def moved(request):
     return redirect("/new-path")
 ```
 
+### Document a file download alongside a JSON response
+
+Suppose a worker saves a CSV to an `Export` model's `file` field. Until
+the file is ready, the same URL returns `202` with JSON. Declare the
+pending JSON schema in `response=` and use
+[`openapi_extra`](operations.md#openapi_extra) to describe the `200` CSV
+attachment to OpenAPI clients.
+
+```python
+from django.http import FileResponse
+from django.shortcuts import get_object_or_404
+from ninja import NinjaAPI, Schema, Status
+from ninja.security import django_auth
+
+from myapp.models import Export
+
+api = NinjaAPI()
+
+
+class Progress(Schema):
+    status: str
+
+
+@api.get(
+    "/exports/{export_id}",
+    auth=django_auth,
+    response={202: Progress},
+    openapi_extra={
+        "responses": {
+            200: {
+                "description": "Completed export",
+                "content": {"text/csv": {"schema": {"type": "string", "format": "binary"}}},
+            }
+        }
+    },
+)
+def download(request, export_id: int):
+    export = get_object_or_404(Export, pk=export_id, owner=request.auth)
+    if not export.file:
+        return Status(202, {"status": "pending"})
+
+    response = FileResponse(
+        export.file.open("rb"), content_type="text/csv", as_attachment=True, filename="report.csv"
+    )
+    response["Cache-Control"] = "private, no-store"
+    return response
+```
+
+`openapi_extra` only changes the documentation. Set the matching
+`content_type` on the `FileResponse` itself. Other endpoints can keep using
+the default JSON renderer.
+
 ## Related
 
 - To set a header, cookie, or status code on the response while still

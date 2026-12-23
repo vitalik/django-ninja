@@ -1,4 +1,9 @@
-from ninja import NinjaAPI, Router
+from io import BytesIO
+
+from django.http import FileResponse
+
+from ninja import NinjaAPI, Router, Schema, Status
+from ninja.testing import TestClient
 
 
 def test_openapi_info_defined():
@@ -87,3 +92,38 @@ def test_router_openapi_extra_extends():
         },
         extra_param,
     ]
+
+
+def test_file_download_with_pending_json():
+    api = NinjaAPI()
+    csv_schema = {"text/csv": {"schema": {"type": "string", "format": "binary"}}}
+
+    class Progress(Schema):
+        status: str
+
+    @api.get(
+        "/export",
+        response={202: Progress},
+        openapi_extra={
+            "responses": {
+                200: {"description": "Completed export", "content": csv_schema}
+            }
+        },
+    )
+    def download(request, ready: bool = False):
+        if not ready:
+            return Status(202, {"status": "pending"})
+        return FileResponse(BytesIO(b"id\n42\n"), content_type="text/csv")
+
+    responses = api.get_openapi_schema()["paths"]["/api/export"]["get"]["responses"]
+    assert responses[200]["content"] == csv_schema
+    assert set(responses[202]["content"]) == {"application/json"}
+
+    client = TestClient(api)
+    pending = client.get("/export")
+    assert pending.status_code == 202
+    assert pending.json() == {"status": "pending"}
+    completed = client.get("/export?ready=true")
+    assert completed.status_code == 200
+    assert completed["Content-Type"] == "text/csv"
+    assert completed.content == b"id\n42\n"
