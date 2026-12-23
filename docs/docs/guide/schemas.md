@@ -234,6 +234,43 @@ that field — including one that also has a matching attribute — so it's also
 a way to add a field that doesn't exist on the source object at all, as
 `lower_title` does above.
 
+### Resolvers in async views
+
+Django Ninja calls resolvers synchronously, even in an [async view](async.md).
+Keep the resolver as a regular `def` and load the data it needs in the view.
+A database query during response serialization can raise
+`SynchronousOnlyOperation`.
+
+For example, given the [`Task` model above](#nested-schemas-and-lists), you
+might want to return each user's first task title. Even after
+`prefetch_related("task_set")`, calling `obj.task_set.first()` can issue
+another query because Django orders an unordered queryset by primary key
+to find the first row.
+
+Use `Prefetch` with an explicit order and `to_attr` to give the resolver a
+list. Evaluate the queryset in the view with `async for` (Django 4.1 or later).
+
+```python
+from django.contrib.auth.models import User
+from django.db.models import Prefetch
+from ninja import Schema
+
+
+class UserOut(Schema):
+    id: int
+    first_task_title: str | None
+
+    @staticmethod
+    def resolve_first_task_title(obj):
+        return obj.tasks[0].title if obj.tasks else None
+
+
+@api.get("/users", response=list[UserOut])
+async def users(request):
+    tasks = Prefetch("task_set", queryset=Task.objects.order_by("pk"), to_attr="tasks")
+    return [user async for user in User.objects.prefetch_related(tasks)]
+```
+
 ### Accessing context
 
 Pydantic v2's serialization/validation `context` is available to a resolver
