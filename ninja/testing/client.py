@@ -165,7 +165,7 @@ class NinjaClientBase:
 
         request.auser = _auser
 
-        request.META = request_params.pop("META", {"REMOTE_ADDR": "127.0.0.1"})
+        request.META = dict(request_params.pop("META", {"REMOTE_ADDR": "127.0.0.1"}))
         request.FILES = request_params.pop("FILES", {})
 
         request.META.update({

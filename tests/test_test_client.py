@@ -235,3 +235,17 @@ def test_async_client_methods_are_coroutines():
     assert inspect.iscoroutinefunction(async_client.patch)
     assert inspect.iscoroutinefunction(async_client.delete)
     assert inspect.iscoroutinefunction(async_client.request)
+
+
+def test_client_does_not_mutate_passed_meta():
+    api = NinjaAPI()
+
+    @api.get("/header")
+    def header(request):
+        return {"x_token": request.headers.get("X-Token")}
+
+    meta = {"REMOTE_ADDR": "10.0.0.1"}
+    response = TestClient(api).get("/header", META=meta, headers={"X-Token": "abc"})
+
+    assert response.json() == {"x_token": "abc"}
+    assert meta == {"REMOTE_ADDR": "10.0.0.1"}
