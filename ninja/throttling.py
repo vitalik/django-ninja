@@ -78,7 +78,9 @@ class SimpleRateThrottle(BaseThrottle):
         "day": 60 * 60 * 24,
     }
 
-    def __init__(self, rate: Optional[str] = None):
+    def __init__(self, rate: Optional[str] = None, scope: Optional[str] = None):
+        if scope is not None:
+            self.scope = scope
         self.rate: Optional[str]
         if rate:
             self.rate = rate
