@@ -3,6 +3,7 @@ from typing import (
     TYPE_CHECKING,
     Any,
     Callable,
+    Literal,
     Optional,
     TypeVar,
     Union,
@@ -25,7 +26,7 @@ from ninja.errors import (
 )
 from ninja.openapi import get_schema
 from ninja.openapi.docs import DocsBase, Swagger
-from ninja.openapi.schema import OpenAPISchema
+from ninja.openapi.schema import OPENAPI_VERSIONS, OpenAPISchema
 from ninja.openapi.urls import get_openapi_urls, get_root_url
 from ninja.parser import Parser
 from ninja.renderers import BaseRenderer, JSONRenderer
@@ -68,6 +69,7 @@ class NinjaAPI:
         parser: Optional[Parser] = None,
         default_router: Optional[Router] = None,
         openapi_extra: Optional[dict[str, Any]] = None,
+        openapi_version: Optional[Literal["3.1", "3.2"]] = None,
     ):
         """
         Args:
@@ -77,6 +79,7 @@ class NinjaAPI:
             urls_namespace: The Django URL namespace for the API. If not provided, the namespace will be ``"api-" + self.version``.
             openapi_url: The relative URL to serve the openAPI spec.
             openapi_extra: Additional attributes for the openAPI spec.
+            openapi_version: Forces the OpenAPI version of the schema. By default it is "3.2" when the API has a QUERY operation and "3.1" otherwise.
             docs_url: The relative URL to serve the API docs.
             servers: List of target hosts used in openAPI spec.
             auth (Callable[..., Any] | Sequence[Callable[..., Any]] | NOT_SET | None): Authentication class
@@ -95,6 +98,12 @@ class NinjaAPI:
         self.renderer = renderer or JSONRenderer()
         self.parser = parser or Parser()
         self.openapi_extra = openapi_extra or {}
+        if openapi_version is not None and openapi_version not in OPENAPI_VERSIONS:
+            raise ValueError(
+                f"openapi_version must be one of {sorted(OPENAPI_VERSIONS)}, "
+                f"not {openapi_version!r}"
+            )
+        self.openapi_version = openapi_version
 
         self._exception_handlers: dict[Exc, ExcHandler] = {}
         self.set_default_exception_handlers()

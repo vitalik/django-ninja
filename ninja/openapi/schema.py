@@ -26,11 +26,8 @@ if TYPE_CHECKING:
 
 REF_TEMPLATE: str = "#/components/schemas/{model}"
 
-# OpenAPI 3.1 has no `query` PathItem field; 3.2 added it. We only need to
-# bump to the newer version when a QUERY operation is actually present, so
-# every other API keeps generating the version it always has.
-OPENAPI_VERSION: str = "3.1.0"
-OPENAPI_VERSION_WITH_QUERY: str = "3.2.0"
+# The values `NinjaAPI(openapi_version=...)` accepts, and the version written
+OPENAPI_VERSIONS: dict[str, str] = {"3.1": "3.1.0", "3.2": "3.2.0"}
 
 BODY_CONTENT_TYPES: dict[str, str] = {
     "body": "application/json",
@@ -55,13 +52,10 @@ class OpenAPISchema(dict):
         self.securitySchemes: DictStrAny = {}
         self.all_operation_ids: set = set()
         extra_info = api.openapi_extra.get("info", {})
-        paths = self.get_paths()
-        openapi_version = api.openapi_extra.get(
-            "openapi", self.get_openapi_version(paths)
-        )
+        self.openapi_version = api.openapi_version or self.detect_openapi_version()
 
         super().__init__([
-            ("openapi", openapi_version),
+            ("openapi", OPENAPI_VERSIONS[self.openapi_version]),
             (
                 "info",
                 {
@@ -71,7 +65,7 @@ class OpenAPISchema(dict):
                     **extra_info,
                 },
             ),
-            ("paths", paths),
+            ("paths", self.get_paths()),
             ("components", self.get_components()),
             ("servers", api.servers),
         ])
@@ -82,18 +76,29 @@ class OpenAPISchema(dict):
             if k not in self:
                 self[k] = v
 
-    def get_openapi_version(self, paths: DictStrAny) -> str:
+    def detect_openapi_version(self) -> str:
         """
-        The lowest OpenAPI version that can represent this schema.
-
-        OpenAPI 3.1 has no `query` PathItem field; 3.2 added it, so a schema
-        with at least one QUERY operation needs the newer version. Every
-        other schema stays on the version it always has. Set `openapi` in
-        `NinjaAPI(openapi_extra=...)` to override this.
+        The lowest version that can represent the API: only 3.2 has a `query`
+        PathItem field, so 3.2 when a QUERY operation is documented, else 3.1.
         """
-        if any("query" in path_item for path_item in paths.values()):
-            return OPENAPI_VERSION_WITH_QUERY
-        return OPENAPI_VERSION
+        operations = [
+            operation
+            for router in self.api._get_bound_routers()
+            for path_view in router.path_operations.values()
+            for operation in path_view.operations
+        ]
+        methods = {
+            method
+            for operation in operations
+            if operation.include_in_schema
+            for method in operation.methods
+        }
+        methods.update(
+            webhook.method.upper()
+            for webhook in get_webhooks(self.api)
+            if webhook.include_in_schema
+        )
+        return "3.2" if "QUERY" in methods else "3.1"
 
     def get_paths(self) -> DictStrAny:
         result: DictStrAny = {}
@@ -119,9 +124,8 @@ class OpenAPISchema(dict):
         result: DictStrAny = {}
         for webhook in get_webhooks(self.api):
             if webhook.include_in_schema:
-                result.setdefault(webhook.name, {})[webhook.method] = (
-                    self.webhook_details(webhook)
-                )
+                key = self.path_item_key(webhook.method)
+                result.setdefault(webhook.name, {})[key] = self.webhook_details(webhook)
         return result
 
     def webhook_details(self, webhook: Webhook) -> DictStrAny:
@@ -169,8 +173,20 @@ class OpenAPISchema(dict):
             if op.include_in_schema:
                 operation_details = self.operation_details(op)
                 for method in op.methods:
-                    result[method.lower()] = operation_details
+                    result[self.path_item_key(method)] = operation_details
         return result
+
+    def path_item_key(self, method: str) -> str:
+        """
+        The PathItem field an operation is written under.
+
+        OpenAPI 3.2 added the `query` field. A 3.1 document has no such field,
+        so QUERY operations go under the `x-query` extension to keep it valid.
+        """
+        key = method.lower()
+        if key == "query" and self.openapi_version == "3.1":
+            return "x-query"
+        return key
 
     def deep_dict_update(
         self, main_dict: dict[Any, Any], update_dict: dict[Any, Any]
