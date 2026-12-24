@@ -197,3 +197,30 @@ def test_optional_get_schema():
     components = schema["components"]["schemas"]
     print(components)
     assert "ExtraEnum" in components
+
+
+def test_query_schema_preserves_list_enum_ref_in_components():
+    class EnumFilterSchema(BaseModel):
+        room: RoomEnum
+        rooms: list[RoomEnum]
+
+    filter_api = NinjaAPI()
+
+    @filter_api.get("/filter")
+    def filter_items(request, filters: EnumFilterSchema = Query(...)):
+        return {}
+
+    openapi = filter_api.get_openapi_schema()
+    filter_props = openapi["components"]["schemas"]["EnumFilterSchema"]["properties"]
+    assert filter_props["room"] == {"$ref": "#/components/schemas/RoomEnum"}
+    assert filter_props["rooms"]["items"] == {"$ref": "#/components/schemas/RoomEnum"}
+
+    params = {
+        p["name"]: p["schema"]
+        for p in openapi["paths"]["/api/filter"]["get"]["parameters"]
+    }
+    assert params["rooms"]["items"] == {
+        "enum": ["double", "twin", "single"],
+        "title": "RoomEnum",
+        "type": "string",
+    }

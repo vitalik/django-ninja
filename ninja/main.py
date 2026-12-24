@@ -9,10 +9,12 @@ from typing import (
     overload,
 )
 
+from django.db import connections
 from django.http import HttpRequest, HttpResponse
 from django.urls import URLPattern, URLResolver, reverse
 from django.utils.module_loading import import_string
 
+from ninja.compatibility.db import get_databases
 from ninja.constants import NOT_SET, NOT_SET_TYPE
 from ninja.decorators import DecoratorMode
 from ninja.errors import (
@@ -711,7 +713,9 @@ class NinjaAPI:
         handler = self._lookup_exception_handler(exc)
         if handler is None:
             raise exc
-        return handler(request, exc)
+        response = handler(request, exc)
+        _set_rollback()
+        return response
 
     def validation_error_from_error_contexts(
         self, error_contexts: list[ValidationErrorContext]
@@ -746,3 +750,10 @@ class NinjaAPI:
         # Registry check no longer needed - routers are independent templates
         # and can be reused across multiple APIs without conflicts
         pass
+
+
+def _set_rollback() -> None:
+    "Mark ATOMIC_REQUESTS transactions for rollback (handled exceptions do not propagate)"
+    for alias, db_settings in get_databases().items():
+        if db_settings.get("ATOMIC_REQUESTS") and connections[alias].in_atomic_block:
+            connections[alias].set_rollback(True)

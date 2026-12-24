@@ -241,6 +241,8 @@ def moved(request):
 - To set a header, cookie, or status code on the response while still
   returning your normal data, see
   [Headers, Cookies & Temporal Response](temporal-response.md).
+- To send a response piece by piece — Server-Sent Events or JSON Lines — see
+  [Streaming Responses](streaming.md).
 - For validation-error and exception responses, see
   [Errors & Exception Handling](errors.md).
 - To change *how* a response body is encoded (JSON by default), see

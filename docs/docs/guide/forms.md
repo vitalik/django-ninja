@@ -124,6 +124,28 @@ def create_legacy(request, name: Form[str, P(alias="item-name")]):
 
 Inside a `Schema`, set the alias with Pydantic's `Field(alias=...)` instead.
 
+## List fields
+
+Annotate a form field as a list to accept several values for it:
+
+```python hl_lines="2"
+@api.post("/authors")
+def add_authors(request, names: Form[list[str]]):
+    return {"names": names}
+```
+
+The client submits one entry for each value, repeating the field name, rather
+than a single comma-separated entry:
+
+```
+names=Doe%2C+John&names=Grace
+```
+
+Here `names` is `["Doe, John", "Grace"]` — a comma inside a value stays part
+of that value. The generated OpenAPI document declares this encoding
+(`style: form`, `explode: true`) for form arrays, so Swagger UI sends them
+the same way.
+
 ## Mapping empty form fields to a default
 
 HTML forms often submit optional fields as an empty string rather than
