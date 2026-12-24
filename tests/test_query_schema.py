@@ -1,12 +1,12 @@
 import sys
 from datetime import datetime
 from enum import IntEnum
-from typing import Optional
+from typing import Optional, Union
 
 import pytest
 from pydantic import BaseModel, Field
 
-from ninja import Form, Header, NinjaAPI, Query, Schema
+from ninja import Form, Header, NinjaAPI, Path, Query, Schema
 from ninja.testing.client import TestClient
 
 PY_310 = sys.version_info >= (3, 10)
@@ -401,3 +401,36 @@ def test_optional_query_schema_openapi_params():
 
     assert params("/api/optional") == {"x": False, "y": False, "order": False}
     assert params("/api/required") == {"x": True, "y": False}
+
+
+def test_path_schema_union_error_locations():
+    class Identity(Schema):
+        identity: Union[int, bool]
+
+    temp_api = NinjaAPI()
+
+    @temp_api.get("/{identity}")
+    def view(request, identity: Identity = Path(...)):
+        return identity.model_dump()
+
+    response = TestClient(temp_api).get("/invalid")
+    assert response.status_code == 422
+    assert [error["loc"] for error in response.json()["detail"]] == [
+        ["path", "identity", "int"],
+        ["path", "identity", "bool"],
+    ]
+
+
+def test_query_schema_list_error_location():
+    class Filters(Schema):
+        values: list[int] = Field(alias="id")
+
+    temp_api = NinjaAPI()
+
+    @temp_api.get("/items")
+    def view(request, filters: Filters = Query(...)):
+        return filters.model_dump()
+
+    response = TestClient(temp_api).get("/items?id=1&id=invalid")
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["query", "id", 1]
