@@ -59,10 +59,8 @@ A few things behave differently for `QUERY`:
 
 - It is never CSRF-checked, like `GET` (Django's CSRF middleware does not know
   the method). Other methods on the same operation are still checked.
-- The generated OpenAPI schema is bumped from `3.1.0` to `3.2.0`, the first
-  version with a `query` path item, but only if the API has a `QUERY` operation.
-  Set `openapi` in [`openapi_extra`](openapi.md#extending-the-openapi-schema)
-  to pin the version yourself.
+- OpenAPI 3.1 has no `query` field, so an API with a `QUERY` operation generates
+  an [OpenAPI `3.2.0`](openapi.md#openapi-version) schema.
 - `File`/`Form` parameters work: `QUERY` is covered by
   [`NINJA_FIX_REQUEST_FILES_METHODS`](files.md#requestfiles-with-put-and-patch).
 

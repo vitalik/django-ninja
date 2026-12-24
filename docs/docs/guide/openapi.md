@@ -57,14 +57,14 @@ from ninja import NinjaAPI, Redoc, Swagger
 api = NinjaAPI(docs=Swagger(settings={"persistAuthorization": True}))
 
 # or
-api = NinjaAPI(docs=Redoc(settings={"disableSearch": True}))
+api = NinjaAPI(docs=Redoc(settings={"hideDownloadButtons": True}))
 ```
 
-`Swagger`'s own defaults are `{"layout": "BaseLayout", "deepLinking": True}`; `Redoc`
-has none. See each project's docs for the full list of options:
+`Swagger`'s own defaults are `{"layout": "BaseLayout", "deepLinking": True}`; `Redoc`'s
+is `{"disableTelemetry": True}`, which stops ReDoc from reporting usage to Redocly. See each project's docs for the full list of options:
 
 - [Swagger UI configuration](https://swagger.io/docs/open-source-tools/swagger-ui/usage/configuration/)
-- [Redoc configuration](https://redocly.com/docs/api-reference-docs/configuration/functionality/)
+- [Redoc configuration](https://redocly.com/docs/redoc/config)
 
 ## CDN vs local static files
 
@@ -158,9 +158,20 @@ api = NinjaAPI(
 operation's schema entry (extra responses, a hand-written `requestBody`, ...) — see
 [`openapi_extra`](operations.md#openapi_extra) in the Operations guide.
 
-The schema's `openapi` version is `3.1.0`, or `3.2.0` when the API has a
-[`QUERY`](operations.md#defining-operations) operation (3.1 has no `query` path
-item). To pin it, set `openapi_extra={"openapi": "3.1.0"}`.
+## OpenAPI version
+
+The schema is OpenAPI `3.1.0`, or `3.2.0` when the API documents a
+[`QUERY`](operations.md#defining-operations) operation: 3.1 has no `query` field.
+The bundled Swagger UI and ReDoc read both versions.
+
+To force a version, pass `openapi_version`:
+
+```python
+api = NinjaAPI(openapi_version="3.1")  # for tools that only read 3.1
+```
+
+In a 3.1 schema `QUERY` operations are written under the `x-query` extension,
+which the interactive docs do not list.
 
 ## Reversing the docs URL
 
