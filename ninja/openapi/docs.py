@@ -58,7 +58,8 @@ class Swagger(DocsBase):
 class Redoc(DocsBase):
     template = "ninja/redoc.html"
     template_cdn = str(ABS_TPL_PATH / "redoc_cdn.html")
-    default_settings: DictStrAny = {}
+    # ReDoc 3 reports usage to Redocly unless this is set
+    default_settings: DictStrAny = {"disableTelemetry": True}
 
     def __init__(self, settings: Optional[DictStrAny] = None):
         self.settings = {}

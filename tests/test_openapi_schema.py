@@ -19,6 +19,7 @@ from ninja import (
     P,
     PathEx,
     Query,
+    Router,
     Schema,
     UploadedFile,
 )
@@ -889,6 +890,78 @@ def test_unique_operation_ids(capsys):
     api.get_openapi_schema()
     captured = capsys.readouterr()
     assert '"test_openapi_schema_same_name" is already used ' in captured.out
+
+
+@pytest.mark.parametrize(
+    "kwargs,version,query_key",
+    [
+        ({}, "3.2.0", "query"),
+        ({"openapi_version": "3.1"}, "3.1.0", "x-query"),
+        ({"openapi_version": "3.2"}, "3.2.0", "query"),
+    ],
+)
+def test_openapi_version_places_query_operations(kwargs, version, query_key):
+    api = NinjaAPI(
+        urls_namespace=f"test_openapi_version_{version}_{len(kwargs)}", **kwargs
+    )
+
+    @api.api_operation(["POST", "QUERY"], "/search")
+    def search(request):
+        pass
+
+    class Lookup(Schema):
+        id: int
+
+    api.webhook("lookup", method="QUERY")(Lookup)
+
+    schema = api.get_openapi_schema(path_prefix="")
+
+    assert schema["openapi"] == version
+    assert set(schema["paths"]["/search"]) == {"post", query_key}
+    assert set(schema["webhooks"]["lookup"]) == {query_key}
+
+
+@pytest.mark.parametrize("value", ["3.0", "3.2.0", 3.2])
+def test_openapi_version_rejects_unknown_values(value):
+    with pytest.raises(ValueError, match="openapi_version must be one of"):
+        NinjaAPI(openapi_version=value)
+
+
+def _add_get(api):
+    api.get("/plain")(lambda request: None)
+
+
+def _add_hidden_query(api):
+    api.query("/hidden", include_in_schema=False)(lambda request: None)
+
+
+def _add_mounted_query(api):
+    router = Router()
+    router.query("/search")(lambda request: None)
+    api.add_router("/nested", router)
+
+
+def _add_query_webhook(api):
+    class Lookup(Schema):
+        id: int
+
+    api.webhook("lookup", method="QUERY")(Lookup)
+
+
+@pytest.mark.parametrize(
+    "register,version",
+    [
+        (_add_get, "3.1.0"),
+        (_add_hidden_query, "3.1.0"),
+        (_add_mounted_query, "3.2.0"),
+        (_add_query_webhook, "3.2.0"),
+    ],
+)
+def test_openapi_version_is_detected(register, version):
+    api = NinjaAPI(urls_namespace=f"test_detect_{register.__name__}")
+    register(api)
+
+    assert api.get_openapi_schema(path_prefix="")["openapi"] == version
 
 
 def test_docs_decorator():

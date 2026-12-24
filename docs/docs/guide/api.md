@@ -49,6 +49,7 @@ All arguments are keyword-only.
 | `parser` | `Parser \| None` | `Parser()` | Default request body parser. See [Request Parsers](parsers.md). |
 | `default_router` | `Router \| None` | `Router()` | The router that operations registered directly on `api` (via `@api.get`, etc.) are added to. |
 | `openapi_extra` | `dict \| None` | `None` | Extra keys merged into the top-level OpenAPI schema (e.g. `info.termsOfService`). |
+| `openapi_version` | `"3.1" \| "3.2" \| None` | `None` | OpenAPI version of the schema; `None` picks it from the operations. See [OpenAPI version](openapi.md#openapi-version). |
 
 ### Title, version and description
 
