@@ -1,3 +1,4 @@
+from collections import deque
 from enum import Enum
 from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network
 from typing import Any, Generic, TypeVar
@@ -5,7 +6,7 @@ from typing import Any, Generic, TypeVar
 from django.core.serializers.json import DjangoJSONEncoder
 from django.http import JsonResponse
 from pydantic import AnyUrl, BaseModel
-from pydantic_core import MultiHostUrl, Url
+from pydantic_core import MultiHostUrl, Url, to_jsonable_python
 
 __all__ = [
     "NinjaJSONEncoder",
@@ -47,7 +48,16 @@ class NinjaJSONEncoder(DjangoJSONEncoder):
             return str(o)
         if isinstance(o, Enum):
             return str(o)
-        return super().default(o)
+        if isinstance(o, (set, frozenset, deque)):
+            return list(o)
+        try:
+            return super().default(o)
+        except (TypeError, ValueError) as e:
+            # schemas can hold more types: bytes, Path, aware time, SecretStr, etc.
+            try:
+                return to_jsonable_python(o)
+            except ValueError:
+                raise e from None
 
 
 class Response(JsonResponse):

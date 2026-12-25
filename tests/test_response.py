@@ -1,14 +1,18 @@
 import json
+from collections import deque
+from dataclasses import dataclass, field
+from datetime import time, timezone
 from enum import Enum
 from ipaddress import IPv4Address, IPv6Address
+from pathlib import Path
 from typing import Union
 
 import pytest
 from django.http import HttpResponse
-from pydantic import BaseModel, HttpUrl, ValidationError
+from pydantic import BaseModel, HttpUrl, SecretStr, ValidationError
 from pydantic_core import MultiHostUrl, Url
 
-from ninja import Router
+from ninja import NinjaAPI, Router
 from ninja.responses import Response
 from ninja.testing import TestClient
 
@@ -209,3 +213,46 @@ def test_pydantic_httpurl_schema():
     response = client.get("/check_httpurl")
     assert response.status_code == 200
     assert response.json() == {"url": "https://django-ninja.dev/"}
+
+
+@dataclass
+class Tagged:
+    tags: set[str] = field(default_factory=lambda: {"a"})
+
+
+@pytest.mark.parametrize(
+    "type_,value,expected",
+    [
+        (set[int], {1}, [1]),
+        (frozenset[str], frozenset(["a"]), ["a"]),
+        (deque[int], deque([1, 2]), [1, 2]),
+        (set[HttpUrl], {"https://django-ninja.dev/"}, ["https://django-ninja.dev/"]),
+        (bytes, b"abc", "abc"),
+        (Path, Path("a.txt"), "a.txt"),
+        (time, time(1, 2, tzinfo=timezone.utc), "01:02:00Z"),
+        (SecretStr, SecretStr("password"), "**********"),
+        (Tagged, Tagged(), {"tags": ["a"]}),
+    ],
+)
+def test_pydantic_types_in_response(type_, value, expected):
+    api = NinjaAPI()
+
+    @api.get("/value", response=type_)
+    def get_value(request):
+        return value
+
+    @api.get("/nested", response={200: dict[str, type_]})
+    def get_nested(request):
+        return {"value": value}
+
+    client = TestClient(api)
+    assert client.get("/value").json() == expected
+    assert client.get("/nested").json() == {"value": expected}
+
+
+def test_unknown_type_is_not_serializable():
+    class Unknown:
+        pass
+
+    with pytest.raises(TypeError, match="Object of type Unknown is not JSON"):
+        Response({"value": Unknown()})

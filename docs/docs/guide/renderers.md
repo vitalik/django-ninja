@@ -61,8 +61,9 @@ and two attributes you can override:
   which extends Django's `DjangoJSONEncoder` (so it already handles
   `datetime`, `date`, `Decimal`, `UUID`, etc.) and additionally knows how to
   serialize Pydantic models (via `.model_dump()`), `AnyUrl`/`Url` values,
-  `IPv4Address`/`IPv6Address`/`IPv4Network`/`IPv6Network`, and `Enum`
-  members.
+  `IPv4Address`/`IPv6Address`/`IPv4Network`/`IPv6Network`, `Enum` members,
+  and other types Pydantic can turn into JSON, such as `set`, `bytes` or
+  `Path`.
 - **`json_dumps_params`** — a `dict` of extra keyword arguments passed
   straight to `json.dumps(...)`, e.g. `{"indent": 2}` or
   `{"sort_keys": True}`.
