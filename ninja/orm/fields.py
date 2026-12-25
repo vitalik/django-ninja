@@ -154,24 +154,22 @@ def create_m2m_link_type(type_: type[TModel]) -> type[TModel]:
     class M2MLink(type_):  # type: ignore
         @classmethod
         def __get_pydantic_core_schema__(cls, source, handler):
-            return core_schema.with_info_plain_validator_function(cls._validate)
+            return core_schema.no_info_wrap_validator_function(
+                cls._validate,
+                handler(type_),
+                # a pk taken from a db instance is not validated, so it can be of
+                # any type when the pk field is not registered (see register_field)
+                serialization=core_schema.plain_serializer_function_ser_schema(
+                    lambda pk: pk
+                ),
+            )
 
         @classmethod
-        def __get_pydantic_json_schema__(cls, schema, handler):
-            json_type = {
-                int: "integer",
-                str: "string",
-                float: "number",
-                UUID: "string",
-            }[type_]
-            return {"type": json_type}
-
-        @classmethod
-        def _validate(cls, v: Any, _):
+        def _validate(cls, v: Any, validate_pk: Callable[[Any], Any]) -> Any:
             try:
                 return v.pk  # when we output queryset - we have db instances
             except AttributeError:
-                return type_(v)  # when we read payloads we have primakey keys
+                return validate_pk(v)  # when we read payloads we have primary keys
 
     return M2MLink
 
