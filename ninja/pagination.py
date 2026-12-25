@@ -88,6 +88,9 @@ class AsyncPaginationBase(PaginationBase):
 
     async def _aitems_count(self, queryset: QuerySet) -> int:
         try:
+            # Calling all() on a QuerySet would discard its cached results.
+            if isinstance(queryset, QuerySet):
+                return await queryset.acount()
             return await queryset.all().acount()
         except AttributeError:
             return len(queryset)
@@ -137,10 +140,8 @@ class LimitOffsetPagination(AsyncPaginationBase):
     ) -> Any:
         offset = pagination.offset
         limit: int = min(pagination.limit, self.max_limit)
-        if isinstance(queryset, QuerySet):
-            items = [obj async for obj in queryset[offset : offset + limit]]
-        else:
-            items = queryset[offset : offset + limit]
+        page = queryset[offset : offset + limit]
+        items = [obj async for obj in page] if isinstance(page, QuerySet) else page
         return {
             self.items_attribute: items,
             "count": await self._aitems_count(queryset),
@@ -192,10 +193,8 @@ class PageNumberPagination(AsyncPaginationBase):
         page_size = self._get_page_size(pagination.page_size)
         offset = (pagination.page - 1) * page_size
 
-        if isinstance(queryset, QuerySet):
-            items = [obj async for obj in queryset[offset : offset + page_size]]
-        else:
-            items = queryset[offset : offset + page_size]
+        page = queryset[offset : offset + page_size]
+        items = [obj async for obj in page] if isinstance(page, QuerySet) else page
 
         return {
             self.items_attribute: items,

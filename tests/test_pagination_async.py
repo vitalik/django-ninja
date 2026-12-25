@@ -10,6 +10,7 @@ from ninja import NinjaAPI, Schema
 from ninja.errors import ConfigError
 from ninja.pagination import (
     AsyncPaginationBase,
+    LimitOffsetPagination,
     PageNumberPagination,
     PaginationBase,
     paginate,
@@ -146,6 +147,39 @@ async def test_async_page_number():
 
     response = await client.get("/items_page_number?page=11")
     assert response.json() == {"items": [{"page": 11, "page_size": None}], "count": 101}
+
+
+@pytest.mark.skipif(django.VERSION[:2] < (5, 0), reason="Requires Django 5.0+")
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "paginator,params",
+    [
+        (LimitOffsetPagination, "limit=1&offset=1"),
+        (PageNumberPagination, "page_size=1&page=2"),
+    ],
+)
+async def test_async_pagination_evaluated_queryset(paginator, params):
+    await Category.objects.acreate(title="page1")
+    await Category.objects.acreate(title="page2")
+
+    class CatSchema(Schema):
+        title: str
+
+    api = NinjaAPI()
+
+    @api.get("/cats", response=list[CatSchema])
+    @paginate(paginator)
+    async def cats(request):
+        categories = Category.objects.filter(title__startswith="page").order_by("id")
+        async for category in categories:
+            category.title = category.title.upper()
+        # A later insert should not affect the cached page or its count.
+        await Category.objects.acreate(title="page3")
+        return categories
+
+    response = await TestAsyncClient(api).get(f"/cats?{params}")
+    assert response.json() == {"items": [{"title": "PAGE2"}], "count": 2}
 
 
 @pytest.mark.skipif(django.VERSION[:2] < (5, 0), reason="Requires Django 5.0+")
