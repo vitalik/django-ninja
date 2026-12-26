@@ -550,6 +550,7 @@ class NinjaAPI:
                     inherited_tags=tags,
                     mount_auth=auth,
                     mount_throttle=throttle,
+                    mount_tags=tags,
                 )
 
                 # Apply mount-level overrides to the first (parent) mount

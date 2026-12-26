@@ -689,6 +689,7 @@ class Router:
         inherited_tags: Optional[list[str]] = None,
         mount_auth: Any = NOT_SET,
         mount_throttle: Any = NOT_SET,
+        mount_tags: Optional[list[str]] = None,
     ) -> list[RouterMount]:
         """
         Build mount configurations for this router and all child routers.
@@ -704,6 +705,7 @@ class Router:
             inherited_tags: Tags inherited from parent routers
             mount_auth: Auth override from add_router() for this mount; beats self.auth
             mount_throttle: Throttle override from add_router() for this mount
+            mount_tags: Tags override from add_router() for this mount; replaces inherited and own tags
 
         Returns:
             List of RouterMount configurations for this router and all descendants
@@ -724,7 +726,7 @@ class Router:
         # Calculate values to pass to children
         child_decorators = inherited_decorators + self._decorators
 
-        # For auth/throttle/tags, effective value is used for children:
+        # For auth/throttle, effective value is used for children:
         # priority: mount override > this router's own setting > inherited
         child_auth = next(
             (a for a in (mount_auth, self.auth) if a is not NOT_SET), inherited_auth
@@ -733,7 +735,14 @@ class Router:
             (t for t in (mount_throttle, self.throttle) if t is not NOT_SET),
             inherited_throttle,
         )
-        child_tags = self.tags if self.tags is not None else inherited_tags
+        # For tags, a mount override replaces inherited+own tags; otherwise accumulate
+        # inherited tags with this router's own tags (matching BoundRouter).
+        child_tags: Optional[list[str]]
+        if mount_tags is not None:
+            child_tags = mount_tags
+        else:
+            accumulated_tags = [*(inherited_tags or ()), *(self.tags or ())]
+            child_tags = accumulated_tags or None
 
         # Build mounts for child routers
         child_mounts: list[RouterMount] = []
@@ -750,6 +759,7 @@ class Router:
                 child_tags,
                 mount_auth=child_mount_auth,
                 mount_throttle=child_mount_throttle,
+                mount_tags=child_mount_tags,
             )
             # Apply mount-level overrides to the first mount (the child router itself)
             if child_mount_auth is not NOT_SET:
