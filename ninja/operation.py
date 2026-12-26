@@ -20,6 +20,7 @@ from django.http import (
     StreamingHttpResponse,
 )
 from django.http.response import HttpResponseBase
+from django.urls import ResolverMatch
 from pydantic import BaseModel
 
 from ninja.compatibility.files import FIX_MIDDLEWARE_PATH, need_to_fix_request_files
@@ -715,8 +716,16 @@ class PathView:
     def _find_operation(self, request: HttpRequest) -> Optional[Operation]:
         for op in self.operations:
             if request.method in op.methods:
+                self._set_resolver_match(request, op)
                 return op
         return None
+
+    def _set_resolver_match(self, request: HttpRequest, operation: Operation) -> None:
+        # django resolves every method on this path to the first operation
+        match = request.resolver_match
+        if isinstance(match, ResolverMatch) and operation.url_name:
+            match.url_name = operation.url_name
+            match.view_name = ":".join([*match.namespaces, operation.url_name])
 
     def _not_allowed(self) -> HttpResponse:
         allowed_methods = set()
