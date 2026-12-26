@@ -167,3 +167,118 @@ def test_shared_child_throttle_override_is_per_mount():
     assert client.get("/strict/child/").status_code == 429
     for _ in range(3):
         assert client.get("/relaxed/child/").status_code == 200
+
+
+def test_mount_tags_overrides_router_tags_for_children():
+    parent = Router(tags=["own"])
+    child = Router()
+    tagged_child = Router(tags=["child"])
+
+    @parent.get("/")
+    def parent_op(request):
+        return "ok"
+
+    @child.get("/")
+    def child_op(request):
+        return "ok"
+
+    @tagged_child.get("/")
+    def tagged_child_op(request):
+        return "ok"
+
+    parent.add_router("/child", child)
+    parent.add_router("/tagged", tagged_child)
+
+    api = NinjaAPI()
+    api.add_router("/admin", parent, tags=["mount"])
+
+    schema = api.get_openapi_schema(path_prefix="")
+    assert schema["paths"]["/admin/"]["get"]["tags"] == ["mount"]
+    assert schema["paths"]["/admin/child/"]["get"]["tags"] == ["mount"]
+    assert schema["paths"]["/admin/tagged/"]["get"]["tags"] == ["mount", "child"]
+
+
+def test_mount_empty_tags_clears_tags_for_children():
+    parent = Router(tags=["own"])
+    child = Router()
+
+    @parent.get("/")
+    def parent_op(request):
+        return "ok"
+
+    @child.get("/")
+    def child_op(request):
+        return "ok"
+
+    parent.add_router("/child", child)
+
+    api = NinjaAPI()
+    api.add_router("/admin", parent, tags=[])
+
+    schema = api.get_openapi_schema(path_prefix="")
+    assert "tags" not in schema["paths"]["/admin/"]["get"]
+    assert "tags" not in schema["paths"]["/admin/child/"]["get"]
+
+
+def test_router_add_router_tags_override_reaches_grandchildren():
+    child = Router()
+    grandchild = Router()
+
+    @grandchild.get("/")
+    def grand_op(request):
+        return "ok"
+
+    child.add_router("/grand", grandchild)
+    parent = Router(tags=["parent"])
+    parent.add_router("/child", child, tags=["child-mount"])
+
+    api = NinjaAPI()
+    api.add_router("/p", parent)
+
+    schema = api.get_openapi_schema(path_prefix="")
+    assert schema["paths"]["/p/child/grand/"]["get"]["tags"] == ["child-mount"]
+
+
+def test_nested_router_tags_accumulate_across_three_levels():
+    r1 = Router(tags=["r1"])
+    r2 = Router(tags=["r2"])
+    r3 = Router(tags=["r3"])
+    r3_untagged = Router()
+
+    @r3.get("/")
+    def r3_op(request):
+        return "ok"
+
+    @r3_untagged.get("/")
+    def r3_untagged_op(request):
+        return "ok"
+
+    r2.add_router("/r3", r3)
+    r2.add_router("/plain", r3_untagged)
+    r1.add_router("/r2", r2)
+
+    api = NinjaAPI()
+    api.add_router("/r1", r1)
+
+    schema = api.get_openapi_schema(path_prefix="")
+    assert schema["paths"]["/r1/r2/r3/"]["get"]["tags"] == ["r1", "r2", "r3"]
+    assert schema["paths"]["/r1/r2/plain/"]["get"]["tags"] == ["r1", "r2"]
+
+
+def test_same_router_mounted_with_different_tags():
+    parent = Router(tags=["own"])
+    child = Router()
+
+    @child.get("/")
+    def child_op(request):
+        return "ok"
+
+    parent.add_router("/child", child)
+
+    api = NinjaAPI()
+    api.add_router("/a", parent, tags=["a"], url_name_prefix="a")
+    api.add_router("/b", parent, url_name_prefix="b")
+
+    schema = api.get_openapi_schema(path_prefix="")
+    assert schema["paths"]["/a/child/"]["get"]["tags"] == ["a"]
+    assert schema["paths"]["/b/child/"]["get"]["tags"] == ["own"]
