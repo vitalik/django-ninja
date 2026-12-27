@@ -184,7 +184,8 @@ class BookFilterSchema(FilterSchema):
 
 For logic that a lookup string can't express, define a `filter_<field_name>` method.
 It receives the field's value and must return a `Q` expression; it takes precedence
-over any `FilterLookup` on that field:
+over any `FilterLookup` on that field. It isn't called when the value is `None`, unless
+`ignore_none=False` applies to the field:
 
 ```python hl_lines="9-10"
 from django.db.models import Q
