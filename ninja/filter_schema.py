@@ -205,12 +205,17 @@ class FilterSchema(Schema):
                 else:
                     ignore_none = DEFAULT_IGNORE_NONE
 
+            skip = filter_value is None and ignore_none
+            if skip and callable(getattr(self, f"filter_{field_name}", None)):
+                # A filter_* method should not have to handle a skipped None
+                continue
+
             # Resolve Q expression for a field even if we skip it due to None value
             # So that improperly configured fields are easier to detect
             field_q = self._resolve_field_expression(
                 field_name, filter_value, field_info
             )
-            if filter_value is None and ignore_none:
+            if skip:
                 continue
             q = q._combine(  # type: ignore[attr-defined]
                 field_q,

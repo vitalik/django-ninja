@@ -363,6 +363,44 @@ def test_field_level_custom_expression():
     assert q == Q()
 
 
+def test_custom_method_not_called_for_skipped_none():
+    """A filter_* method is not called for a None that ignore_none skips."""
+
+    class DummyFilterSchema(FilterSchema):
+        name: Optional[str] = None
+
+        def filter_name(self, value: str) -> Q:
+            return Q(name__icontains=value.strip())
+
+    assert DummyFilterSchema().get_filter_expression() == Q()
+    q = DummyFilterSchema(name=" foo ").get_filter_expression()
+    assert q == Q(name__icontains="foo")
+
+
+def test_custom_method_called_with_none_when_not_ignored():
+    """With ignore_none=False a filter_* method still receives None."""
+
+    def by_tag(value):
+        return Q(tag__isnull=True) if value is None else Q(tag=value)
+
+    class FieldLevel(FilterSchema):
+        tag: Annotated[Optional[str], FilterLookup(None, ignore_none=False)] = None
+
+        def filter_tag(self, value):
+            return by_tag(value)
+
+    class ClassLevel(FilterSchema):
+        tag: Optional[str] = None
+
+        model_config = FilterConfigDict(ignore_none=False)
+
+        def filter_tag(self, value):
+            return by_tag(value)
+
+    assert FieldLevel().get_filter_expression() == Q(tag__isnull=True)
+    assert ClassLevel().get_filter_expression() == Q(tag__isnull=True)
+
+
 def test_class_level_custom_expression():
     """Test custom_expression method overrides all field configuration."""
 
