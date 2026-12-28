@@ -1143,3 +1143,28 @@ def test_schema_field_examples_list_in_query_schema():
             [{"value": 1, "unit": "cm"}],
         ),
     }
+
+
+def test_falsy_param_example_and_deprecated_false_preserved():
+    api = NinjaAPI()
+
+    @api.get("/items")
+    def items(
+        request,
+        count: int = Query(0, example=0),
+        ratio: float = Query(0.0, example=0.0),
+        flag: bool = Query(False, example=False),
+        q: str = Query("", example=""),
+        dep: int = Query(1, deprecated=False),
+    ):
+        return {"ok": True}  # pragma: no cover
+
+    params = {
+        p["name"]: p
+        for p in api.get_openapi_schema()["paths"]["/api/items"]["get"]["parameters"]
+    }
+    assert params["count"]["example"] == 0
+    assert params["ratio"]["example"] == 0.0
+    assert params["flag"]["example"] is False
+    assert params["q"]["example"] == ""
+    assert params["dep"]["deprecated"] is False
