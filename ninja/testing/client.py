@@ -184,7 +184,11 @@ class NinjaClientBase:
                 request_params["body"] = data
             elif data:
                 for k, v in data.items():
-                    request.POST[k] = v
+                    if isinstance(v, (list, tuple)):
+                        for item in v:
+                            request.POST.appendlist(k, item)
+                    else:
+                        request.POST[k] = v
 
         if "?" in path:
             request.GET = QueryDict(path.split("?")[1])

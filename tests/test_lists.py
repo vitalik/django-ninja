@@ -108,6 +108,16 @@ client = TestClient(router)
             {"query": [1, 2], "form": [3, 4]},
         ),
         (
+            "/list1?query=1",
+            dict(data={"form": ["3", "4", "3"]}),
+            {"query": [1], "form": [3, 4, 3]},
+        ),
+        (
+            "/list1?query=1",
+            dict(data={"form": ("3", "4")}),
+            {"query": [1], "form": [3, 4]},
+        ),
+        (
             "/list2?query=1&query=2",
             dict(json=[5, 6]),
             {"query": [1, 2], "body": [5, 6]},
@@ -159,3 +169,11 @@ def test_list(path, kwargs, expected_response):
     response = client.post(path, **kwargs)
     assert response.status_code == 200, response.content
     assert response.json() == expected_response
+
+
+def test_empty_form_list_omits_field():
+    response = client.post("/list1?query=1", data={"form": []})
+    assert response.status_code == 422
+    error = response.json()["detail"][0]
+    assert error["loc"] == ["form", "form"]
+    assert error["type"] == "missing"
