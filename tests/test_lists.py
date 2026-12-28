@@ -1,6 +1,8 @@
+from typing import Annotated, Optional
+
 import pytest
 from django.http import QueryDict  # noqa
-from pydantic import BaseModel, Field, conlist
+from pydantic import AfterValidator, BaseModel, Field, conlist
 
 from ninja import Body, Form, Query, Router, Schema
 from ninja.testing import TestClient
@@ -95,6 +97,40 @@ def listview6(
     return {"query": object_id}
 
 
+@router.post("/list7")
+def listview7(
+    request,
+    query: Annotated[list[int], Field(max_length=3)] = Query(...),
+    form: Annotated[list[int], Field(max_length=3)] = Form(...),
+):
+    return {
+        "query": query,
+        "form": form,
+    }
+
+
+@router.post("/list8")
+def listview8(
+    request,
+    query: Annotated[list[int], Field(max_length=3), Query()],
+    sorted_query: Annotated[list[int], AfterValidator(sorted)] = Query(...),
+    optional_query: Optional[Annotated[list[int], Field(max_length=3)]] = Query(None),
+):
+    return {
+        "query": query,
+        "sorted_query": sorted_query,
+        "optional_query": optional_query,
+    }
+
+
+@router.post("/list9")
+def listview9(request, body: Annotated[list[int], Field(max_length=3)]):
+    # Same as list[anything], an annotated list is treated for body by default
+    return {
+        "body": body,
+    }
+
+
 client = TestClient(router)
 
 
@@ -152,6 +188,31 @@ client = TestClient(router)
             {},
             {"query": [1, 2]},
         ),
+        (
+            "/list7?query=1&query=2",
+            dict(data=QueryDict("form=3&form=4")),
+            {"query": [1, 2], "form": [3, 4]},
+        ),
+        (
+            "/list7?query=1",
+            dict(data=QueryDict("form=3")),
+            {"query": [1], "form": [3]},
+        ),
+        (
+            "/list8?query=1&query=2&sorted_query=2&sorted_query=1",
+            {},
+            {"query": [1, 2], "sorted_query": [1, 2], "optional_query": None},
+        ),
+        (
+            "/list8?query=1&sorted_query=2&optional_query=3&optional_query=4",
+            {},
+            {"query": [1], "sorted_query": [2], "optional_query": [3, 4]},
+        ),
+        (
+            "/list9",
+            dict(json=[5, 6]),
+            {"body": [5, 6]},
+        ),
     ],
     # fmt: on
 )
@@ -159,3 +220,18 @@ def test_list(path, kwargs, expected_response):
     response = client.post(path, **kwargs)
     assert response.status_code == 200, response.content
     assert response.json() == expected_response
+
+
+def test_annotated_list_constraints():
+    response = client.post(
+        "/list7?query=1&query=2&query=3&query=4", data=QueryDict("form=3&form=4")
+    )
+    assert response.status_code == 422, response.content
+    assert response.json()["detail"] == [
+        {
+            "type": "too_long",
+            "loc": ["query", "query"],
+            "msg": "List should have at most 3 items after validation, not 4",
+            "ctx": {"field_type": "List", "max_length": 3, "actual_length": 4},
+        }
+    ]
