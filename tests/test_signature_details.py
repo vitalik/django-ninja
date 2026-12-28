@@ -1,6 +1,7 @@
 import typing
 
 import pytest
+from pydantic import Field, Json
 
 from ninja.signature.details import is_collection_type
 
@@ -39,6 +40,25 @@ from ninja.signature.details import is_collection_type
         pytest.param(list[int], True, id="true_for_parameterized_native_list"),
         pytest.param(set[int], True, id="true_for_parameterized_native_set"),
         pytest.param(tuple[int], True, id="true_for_parameterized_native_tuple"),
+        pytest.param(
+            typing.Annotated[list[int], Field(max_length=3)],
+            True,
+            id="true_for_annotated_list",
+        ),
+        pytest.param(
+            typing.Optional[typing.Annotated[list[int], Field(max_length=3)]],
+            True,
+            id="true_for_optional_annotated_list",
+        ),
+        pytest.param(
+            typing.Annotated[typing.Optional[list[int]], Field(max_length=3)],
+            True,
+            id="true_for_annotated_optional_list",
+        ),
+        pytest.param(
+            typing.Annotated[int, Field(gt=0)], False, id="false_for_annotated_int"
+        ),
+        pytest.param(Json[list[int]], False, id="false_for_json_list"),
     ],
 )
 def test_is_collection_type_returns(annotation: typing.Any, expected: bool):

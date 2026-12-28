@@ -335,6 +335,12 @@ def is_pydantic_model(cls: Any) -> bool:
 def is_collection_type(annotation: Any) -> bool:
     origin = get_origin(annotation)
 
+    if origin is Annotated:
+        # Annotated[list[int], Field(max_length=3)] is still a list,
+        # but Json[list[int]] is sent as a single encoded string
+        args = get_args(annotation)
+        return not _has_json_metadata(args[1:]) and is_collection_type(args[0])
+
     if origin in UNION_TYPES:
         for arg in get_args(annotation):
             if is_collection_type(arg):

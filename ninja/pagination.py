@@ -795,6 +795,8 @@ def _find_collection_response(op: Operation) -> tuple[int, Any]:
 
         model = resp_model.__annotations__["response"]
         if is_collection_type(model):
+            if get_origin(model) is Annotated:
+                model = get_args(model)[0]
             item_schema = get_args(model)[0]
             return code, item_schema
 

@@ -742,6 +742,29 @@ def test_find_collection_response_raises_when_no_collection():
         _find_collection_response(operation)
 
 
+def test_paginate_annotated_collection_response():
+    api = NinjaAPI(urls_namespace="paginated_annotated_list")
+
+    class ItemSchema(Schema):
+        id: int
+
+    @api.get("/items", response=Annotated[list[ItemSchema], Field(description="Items")])
+    @paginate
+    def items(request):
+        return [{"id": 1}, {"id": 2}]
+
+    client = TestClient(api)
+    assert client.get("/items").json() == {
+        "items": [{"id": 1}, {"id": 2}],
+        "count": 2,
+    }
+
+    schema = api.get_openapi_schema(path_prefix="")
+    assert _paged_response_ref(schema, "/items") == (
+        "#/components/schemas/PagedItemSchema"
+    )
+
+
 class Foo1(Schema):
     id: int
     kind: Literal["foo1"]
