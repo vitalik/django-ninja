@@ -226,11 +226,11 @@ class Param(FieldInfo):  # type: ignore[misc]
         # self.param_type: Any = None
         self.model_field: Optional[FieldInfo] = None
         json_schema_extra = {}
-        if example:
+        if example is not None:
             json_schema_extra["example"] = example
         if examples:
             json_schema_extra["examples"] = examples
-        if deprecated:
+        if deprecated is not None:
             json_schema_extra["deprecated"] = deprecated
         if not include_in_schema:
             json_schema_extra["include_in_schema"] = include_in_schema
