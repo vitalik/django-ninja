@@ -140,6 +140,10 @@ Pass `data=` for a `application/x-www-form-urlencoded`-style body instead — a 
 response = client.post("/items", data={"name": "Katana", "qty": 3})
 ```
 
+To send the same form field more than once, pass a list or tuple of values.
+For example, `data={"tags": ["tools", "outdoor"]}` sends two `tags` values.
+An empty list or tuple omits the field.
+
 ### Query parameters
 
 Either put the query string directly in `path`, or pass a `dict` as `query_params=` (only
