@@ -3,6 +3,7 @@ from unittest.mock import Mock
 import pydantic
 import pytest
 from django.contrib.postgres import fields as ps_fields
+from django.core.files.storage import FileSystemStorage
 from django.db import models
 from django.db.models import Manager
 from django.test.utils import isolate_apps
@@ -525,6 +526,66 @@ def test_textfield_max_length_api_flow():
     response = client.get("/things")
     assert response.status_code == 200
     assert response.json() == {"id": 1, "description": "123456"}
+
+
+def test_filefield_max_length_api_flow():
+    class SignedUrlStorage(FileSystemStorage):
+        def url(self, name):
+            return f"https://bucket.example.com/{name}?signature={'a' * 64}"
+
+    class ModelWithFiles(models.Model):
+        file = models.FileField(max_length=30, storage=SignedUrlStorage())
+        image = models.ImageField(max_length=30, null=True, storage=SignedUrlStorage())
+
+        class Meta:
+            app_label = "tests"
+
+    Schema = create_schema(ModelWithFiles)
+
+    router = Router()
+
+    @router.post("/things")
+    def create_thing(request, payload: Schema):
+        return {"ok": True}
+
+    @router.get("/things", response=list[Schema])
+    def list_things(request):
+        return [
+            ModelWithFiles(id=1, file="a.txt", image="a.png"),
+            ModelWithFiles(id=2, file="b.txt"),
+        ]
+
+    client = TestClient(router)
+
+    response = client.post("/things", json={"file": "a" * 31, "image": "a" * 31})
+    assert response.status_code == 422
+    assert [error["type"] for error in response.json()["detail"]] == [
+        "string_too_long",
+        "string_too_long",
+    ]
+
+    response = client.post("/things", json={"file": "a.txt", "image": "a.png"})
+    assert response.status_code == 200
+
+    response = client.get("/things")
+    assert response.status_code == 200
+    signature = "a" * 64
+    assert response.json() == [
+        {
+            "id": 1,
+            "file": f"https://bucket.example.com/a.txt?signature={signature}",
+            "image": f"https://bucket.example.com/a.png?signature={signature}",
+        },
+        {
+            "id": 2,
+            "file": f"https://bucket.example.com/b.txt?signature={signature}",
+            "image": None,
+        },
+    ]
+
+    properties = Schema.json_schema()["properties"]
+    assert properties["file"]["maxLength"] == 30
+    assert properties["image"]["maxLength"] == 30
 
 
 def test_fields_exclude():

@@ -186,6 +186,7 @@ def _request_max_length(limit: int) -> AfterValidator:
     serialization fail with a 500 for such rows (see #1692).  Instead we
     validate incoming payloads (on par with Django forms and DRF) and skip
     the check when serializing responses.
+    FileField uses it too: a response holds the file URL, not the stored name.
     """
 
     def check(value: Any, info: core_schema.ValidationInfo) -> Any:
@@ -268,9 +269,14 @@ def get_schema_field(
         default = PydanticUndefined
 
     json_schema_extra = None
-    if max_length is not None and internal_type == "TextField":
+    if max_length is not None and (
+        internal_type == "TextField"
+        or (internal_type == "FileField" and python_type is str)
+    ):
         # TextField.max_length is a form-level hint in Django, not a model
         # or database constraint - enforce it for input only (#1692)
+        # FileField (and ImageField): max_length limits the stored name,
+        # a response holds the URL
         python_type = Annotated[python_type, _request_max_length(max_length)]
         json_schema_extra = {"maxLength": max_length}
         max_length = None
