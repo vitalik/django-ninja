@@ -309,6 +309,8 @@ key (or `to_field`) is that field.
 - **`TextField.max_length`** is a form-level hint in Django, not a database constraint, so
   Ninja enforces it only on incoming request data, not when serializing an existing (possibly
   longer) value in a response.
+- **`FileField` / `ImageField` `max_length`** limits the stored file name, but a response holds
+  the file URL. So Ninja enforces it on incoming request data, not when serializing a response.
 - **Schema caching.** Identical calls with the same model, name, fields, excludes and optional
   fields reuse the same generated class rather than rebuilding it, so defining the same
   `ModelSchema` twice (e.g. in tests) is cheap.
