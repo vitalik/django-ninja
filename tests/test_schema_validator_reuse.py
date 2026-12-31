@@ -5,6 +5,7 @@ schema runs twice for the same object, which must not be noticeable.
 """
 
 import pickle
+from types import SimpleNamespace
 from typing import Optional, Union
 
 import pytest
@@ -121,6 +122,22 @@ def test_resolver_of_recursive_schema_gets_the_original_object():
 
     assert tree.root.label == "A"
     assert tree.root.children[0].label == "B"
+
+
+def test_recursive_schema_accepts_objects():
+    "This was a TemplateSyntaxError with pydantic 2.11"
+
+    class Node(Schema):
+        name: str
+        children: list["Node"] = []
+
+    class Tree(Schema):
+        root: Node
+
+    child = SimpleNamespace(name="b", children=[])
+    tree = Tree(root=SimpleNamespace(name="a", children=[child]))
+
+    assert tree.root.children[0].name == "b"
 
 
 @pytest.mark.parametrize("schema, context", [(Note, "old"), (Tag, "new")])
