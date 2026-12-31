@@ -280,3 +280,68 @@ def test_invalid_decorator_mode():
 
     with pytest.raises(ValueError, match="Invalid decorator mode"):
         router.add_decorator(operation_decorator, mode="invalid")  # type: ignore
+
+
+def _order_decorator(name, order):
+    def decorator(func):
+        @wraps(func)
+        def wrapper(request, *args, **kwargs):
+            order.append(name)
+            return func(request, *args, **kwargs)
+
+        return wrapper
+
+    return decorator
+
+
+def test_decorators_execute_in_declaration_order():
+    """API decorators run before router decorators, each in the order
+    they were added (outside-in, like Django middleware)."""
+    order = []
+    api = NinjaAPI()
+    api.add_decorator(_order_decorator("api1", order))
+    api.add_decorator(_order_decorator("api2", order))
+
+    router = Router()
+    router.add_decorator(_order_decorator("router3", order))
+    router.add_decorator(_order_decorator("router4", order))
+
+    @router.get("/bar")
+    def bar(request):
+        order.append("op")
+        return {"ok": True}
+
+    api.add_router("/foo", router)
+    response = TestClient(api).get("/foo/bar")
+    assert response.status_code == 200
+    assert order == ["api1", "api2", "router3", "router4", "op"]
+
+
+def test_view_decorators_execute_in_declaration_order():
+    order = []
+
+    def view_order_decorator(name):
+        def decorator(func):
+            @wraps(func)
+            def wrapper(request, *args, **kwargs):
+                order.append(name)
+                return func(request, *args, **kwargs)
+
+            return wrapper
+
+        return decorator
+
+    api = NinjaAPI()
+    router = Router()
+    router.add_decorator(view_order_decorator("first"), mode="view")
+    router.add_decorator(view_order_decorator("second"), mode="view")
+
+    @router.get("/test")
+    def endpoint(request):
+        order.append("op")
+        return {"ok": True}
+
+    api.add_router("/", router)
+    response = TestClient(api).get("/test")
+    assert response.status_code == 200
+    assert order == ["first", "second", "op"]

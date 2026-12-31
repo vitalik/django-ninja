@@ -347,9 +347,10 @@ under, and the `NinjaAPI` itself. They combine like nested wrapping — whicheve
 gets applied last ends up outermost, so it's the first to run and the last to
 finish.
 
-Ninja applies them API-level first, then parent routers, then the more specific
-child routers — so **the most specific router's decorators end up outermost**, and
-API-level decorators end up right next to whatever they're wrapping:
+Decorators run in declaration order, outside-in — the same way Django
+middleware works. **API-level decorators run first**, then parent routers, then
+the more specific child routers, and multiple decorators added to the same
+API or router run in the order they were added:
 
 ```python hl_lines="21 22 23"
 from ninja import NinjaAPI, Router
@@ -384,21 +385,21 @@ def ping(request):
 
 parent_router.add_router("/child", child_router)
 api.add_router("/parent", parent_router)
-# GET /parent/child/ping -> {"order": ["child", "parent", "api"]}
+# GET /parent/child/ping -> {"order": ["api", "parent", "child"]}
 ```
 
 Putting everything together, here is the full order a request goes through, from
 first to last:
 
-1. The most specific router's VIEW-mode decorators
-2. Its parent routers' VIEW-mode decorators, outer to inner
-3. API-level VIEW-mode decorators
+1. API-level VIEW-mode decorators
+2. Parent routers' VIEW-mode decorators, outer to inner
+3. The most specific router's VIEW-mode decorators
 4. The operation's own `@decorate_view` decorators
 5. *Ninja runs authentication and throttling checks*
 6. *Ninja parses and validates the request parameters*
-7. The most specific router's OPERATION-mode decorators
-8. Its parent routers' OPERATION-mode decorators, outer to inner
-9. API-level OPERATION-mode decorators
+7. API-level OPERATION-mode decorators
+8. Parent routers' OPERATION-mode decorators, outer to inner
+9. The most specific router's OPERATION-mode decorators
 10. Your endpoint function
 11. *Ninja serializes the return value into a response*
 

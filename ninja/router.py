@@ -153,8 +153,10 @@ class BoundRouter:
                 if operation.tags is None and self.tags is not None:  # type: ignore[has-type]
                     operation.tags = self.tags  # type: ignore[has-type]
 
-                # Apply decorators (fresh application - no tracking needed)
-                for decorator, mode in effective_decorators:
+                # Apply decorators in reverse so the first declared
+                # decorator is outermost and runs first (declaration
+                # order, like Django middleware).
+                for decorator, mode in reversed(effective_decorators):
                     if mode == "view":
                         operation.run = decorator(operation.run)  # type: ignore
                     elif mode == "operation":
@@ -769,8 +771,9 @@ class Router:
                 # Track what decorators have already been applied to avoid duplicates
                 applied_decorators = getattr(operation, "_applied_decorators", [])
 
-                # Apply decorators that haven't been applied yet
-                for decorator, mode in self._decorators:
+                # Apply decorators that haven't been applied yet, in
+                # reverse so execution follows declaration order.
+                for decorator, mode in reversed(self._decorators):
                     if (decorator, mode) not in applied_decorators:
                         if mode == "view":
                             operation.run = decorator(operation.run)  # type: ignore
