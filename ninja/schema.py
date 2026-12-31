@@ -201,15 +201,19 @@ class ResolverMetaclass(ModelMetaclass):
         return result
 
 
-def _nested_models(model: Any) -> list[Any]:
+def _nested_models(model: Any) -> set[Any]:
     "Models in the annotations of a model's fields"
 
-    def models(annotation: Any) -> list[Any]:
+    def models(annotation: Any) -> set[Any]:
         if isinstance(annotation, ModelMetaclass):
-            return [annotation]
-        return [model for arg in get_args(annotation) for model in models(arg)]
+            return {annotation}
+        return {model for arg in get_args(annotation) for model in models(arg)}
 
-    return [m for f in model.model_fields.values() for m in models(f.annotation)]
+    return {m for f in model.model_fields.values() for m in models(f.annotation)}
+
+
+def _unchanged(values: Any) -> Any:
+    return values
 
 
 def _allow_reuse(model: Any) -> None:
@@ -219,13 +223,13 @@ def _allow_reuse(model: Any) -> None:
     Otherwise each of them compiles its own copy of the schema and of everything below
     it, which can add up to hundreds of megabytes (#1444). Pydantic does not reuse a
     validator that starts with a "wrap" function, because the function would run twice.
-    _run_root_validator can run twice, so here it comes after a step that does nothing.
+    _run_root_validator can run twice, so here it comes after a function that does nothing.
     """
     if pydantic_version < [2, 11] or not model.__pydantic_complete__:
         return
     # A copy of a small schema costs less than the second run
     nested = _nested_models(model)
-    nested += [m for n in nested for m in _nested_models(n)]
+    nested |= {m for n in nested for m in _nested_models(n)}
     if len(nested) < 3:
         return
     schema = model.__pydantic_core_schema__
@@ -242,7 +246,7 @@ def _allow_reuse(model: Any) -> None:
         and type(model.__pydantic_validator__) is SchemaValidator
     ):
         model.__pydantic_validator__ = SchemaValidator(
-            core_schema.chain_schema([core_schema.any_schema(), schema]),
+            core_schema.no_info_before_validator_function(_unchanged, schema),
             root["schema"].get("config"),
         )
 

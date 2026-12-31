@@ -4,6 +4,7 @@ schema again for every model that contains it (#1444). The root validator of a r
 schema runs twice for the same object, which must not be noticeable.
 """
 
+import pickle
 from typing import Optional, Union
 
 import pytest
@@ -34,9 +35,13 @@ class Author(Schema):
     tag: Tag
 
 
+class Publisher(Schema):
+    name: str
+
+
 class Book(Schema):
     author: Author
-    tag: Optional[Tag] = None
+    publisher: Optional[Publisher] = None
 
 
 class LabeledBook(Book):
@@ -60,7 +65,7 @@ class Note(Schema):
         return context
 
 
-BOOK = {"author": {"tag": {"name": "a"}}, "tag": {"name": "b"}}
+BOOK = {"author": {"tag": {"name": "a"}}, "publisher": {"name": "b"}}
 
 
 def reuses(schema):
@@ -73,11 +78,12 @@ def reuses(schema):
 @pytest.mark.parametrize(
     "nested, reused",
     [
-        ([Tag, Tag], False),
+        ([Tag, Publisher], False),
         ([Author], False),
-        ([Tag, Tag, Tag], True),
-        ([Tag, Author], True),
-        ([Note, Author], True),
+        ([Tag, Tag, Tag, Author], False),
+        ([Tag, Publisher, Note], True),
+        ([Publisher, Author], True),
+        ([Tag, Tag, Publisher, Note], True),
     ],
 )
 def test_only_small_schemas_are_compiled_again(nested, reused):
@@ -195,6 +201,22 @@ def test_schema_that_validates_its_input_first_is_not_reused(config):
         child: Child
 
     assert not reuses(Parent)
+
+
+def test_validator_can_check_an_assignment():
+    validator = Book.__pydantic_validator__
+
+    with pytest.raises(ValidationError) as error:
+        validator.validate_assignment(Book(**BOOK), "publisher", {"name": 1})
+
+    assert [e["loc"] for e in error.value.errors()] == [("publisher", "name")]
+
+
+@pytest.mark.skipif(pydantic_version < [2, 11], reason="Pydantic does not reuse yet")
+def test_validator_can_be_pickled():
+    validator = pickle.loads(pickle.dumps(Book.__pydantic_validator__))
+
+    assert validator.validate_python(BOOK) == Book(**BOOK)
 
 
 def test_schema_that_is_completed_later():
