@@ -159,10 +159,13 @@ class BurstRateThrottle(SimpleRateThrottle):
 A throttle instance is created once and then serves every request, so each request is checked on its own shallow copy of it. For attributes on `self` this means:
 
 - Values assigned to `self` inside `allow_request()` last for that request only. `wait()` is called on the same copy, so it can still read them.
-- State that has to carry over between requests, such as a counter, must live in the cache (or other shared storage). A change to `self` is gone by the next request.
+- State that has to carry over between requests, such as a counter, must live in the cache (or other shared storage). A change to `self` is gone by the next request: a throttle that counts with `self.used += 1` starts from the same value every time and never rejects anything.
 - Attributes set in `__init__()` are available on every copy. The copy is shallow, so objects they point to are shared, not duplicated.
+- Nothing is assigned back to the instance you passed to `throttle=`, so a view can't read values such as `throttle.history` from it.
 
 ```python
+import time
+
 from django.core.cache import cache
 from ninja.throttling import BaseThrottle
 
@@ -172,13 +175,16 @@ class HourlyQuotaThrottle(BaseThrottle):
         self.quota = quota  # configuration: available on every request
 
     def allow_request(self, request):
-        key = f"quota_{self.get_ident(request)}"
-        cache.add(key, 0, timeout=3600)
-        self.used = cache.incr(key)  # counter lives in the cache
-        return self.used <= self.quota
+        hour, elapsed = divmod(time.time(), 3600)
+        self.retry_after = 3600 - elapsed  # for this request only, read by wait()
 
-        # Don't count on the instance: `self.used += 1` would
-        # start from the same value on every request.
+        key = f"quota_{self.get_ident(request)}_{hour:.0f}"
+        used = cache.get(key, 0) + 1  # the counter lives in the cache
+        cache.set(key, used, timeout=3600)
+        return used <= self.quota
+
+    def wait(self):
+        return self.retry_after
 ```
 
 ## Response format
