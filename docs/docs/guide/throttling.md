@@ -154,6 +154,39 @@ class BurstRateThrottle(SimpleRateThrottle):
 
 `SimpleRateThrottle` also exposes a few class attributes you can override: `cache` (defaults to Django's default cache), `cache_format` (defaults to `"throttle_%(scope)s_%(ident)s"`), and `THROTTLE_RATES` (defaults to `NINJA_DEFAULT_THROTTLE_RATES`).
 
+### Using `self` in a custom throttle
+
+A throttle instance is created once and then serves every request, so each request is checked on its own shallow copy of it. For attributes on `self` this means:
+
+- Values assigned to `self` inside `allow_request()` last for that request only. `wait()` is called on the same copy, so it can still read them.
+- State that has to carry over between requests, such as a counter, must live in the cache (or other shared storage). A change to `self` is gone by the next request: a throttle that counts with `self.used += 1` starts from the same value every time and never rejects anything.
+- Attributes set in `__init__()` are available on every copy. The copy is shallow, so objects they point to are shared, not duplicated.
+- Nothing is assigned back to the instance you passed to `throttle=`, so a view can't read values such as `throttle.history` from it.
+
+```python
+import time
+
+from django.core.cache import cache
+from ninja.throttling import BaseThrottle
+
+
+class HourlyQuotaThrottle(BaseThrottle):
+    def __init__(self, quota):
+        self.quota = quota  # configuration: available on every request
+
+    def allow_request(self, request):
+        hour, elapsed = divmod(time.time(), 3600)
+        self.retry_after = 3600 - elapsed  # for this request only, read by wait()
+
+        key = f"quota_{self.get_ident(request)}_{hour:.0f}"
+        used = cache.get(key, 0) + 1  # the counter lives in the cache
+        cache.set(key, used, timeout=3600)
+        return used <= self.quota
+
+    def wait(self):
+        return self.retry_after
+```
+
 ## Response format
 
 When a request is throttled, Django Ninja returns `429 Too Many Requests` with:
