@@ -1,12 +1,12 @@
 import asyncio
 import inspect
 import re
+import typing
 from sys import version_info
 from typing import Any, Callable, ForwardRef
 
 from django.urls import register_converter
 from django.urls.converters import UUIDConverter
-from pydantic._internal._typing_extra import eval_type_lenient as evaluate_forwardref
 
 from ninja.types import DictStrAny
 
@@ -59,11 +59,56 @@ def get_typed_annotation(param: inspect.Parameter, globalns: DictStrAny) -> Any:
     return annotation
 
 
+# Private, but there is no public equivalent that evaluates a single annotation (https://github.com/python/cpython/issues/85668):
+_typing_eval_type: Any = typing._eval_type  # type: ignore[attr-defined]
+
+
+def _eval_type(value: Any, globalns: DictStrAny, localns: DictStrAny) -> Any:
+    if version_info >= (3, 14):  # pragma: no cover
+        # `prefer_fwd_module` makes `ForwardRef` instances that have a module set
+        # use that module's namespace, as `typing.get_type_hints()` does.
+        evaluated = _typing_eval_type(
+            value, globalns, localns, type_params=None, prefer_fwd_module=True
+        )
+        # Starting in 3.14, `None` is no longer converted to `NoneType`:
+        return type(None) if evaluated is None else evaluated
+    elif version_info >= (3, 13):  # pragma: no cover
+        return _typing_eval_type(value, globalns, localns, type_params=None)
+    else:  # pragma: no cover
+        return _typing_eval_type(value, globalns, localns)
+
+
+# Vendored from Pydantic's `_typing_extra.try_eval_type()`:
+def evaluate_forwardref(
+    value: ForwardRef, globalns: DictStrAny, localns: DictStrAny
+) -> Any:
+    """Evaluate a forward reference, leaving it as is if a name can't be resolved."""
+    try:
+        try:
+            return _eval_type(value, globalns, localns)
+        except TypeError as e:  # pragma: no cover
+            if not (
+                version_info < (3, 10)
+                and str(e).startswith("unsupported operand type(s) for |: ")
+            ):
+                raise
+            # On Python 3.9, the `X | Y` syntax can only be evaluated
+            # with the `eval_type_backport` package:
+            try:
+                from eval_type_backport import eval_type_backport
+            except ImportError:
+                raise TypeError(
+                    f"Unable to evaluate type annotation {value.__forward_arg__!r}. If you are "
+                    "making use of the new typing syntax (unions using `|` since Python 3.10), "
+                    "you should either replace the use of new syntax with the existing "
+                    "`typing` constructs or install the `eval_type_backport` package."
+                ) from e
+            return eval_type_backport(value, globalns, localns, try_default=False)
+    except NameError:
+        return value
+
+
 def make_forwardref(annotation: str, globalns: DictStrAny) -> Any:
-    # NOTE: in future versions of pydantic, the import may be changed to:
-    # from pydantic._internal._typing_extra import try_eval_type
-    # usage:
-    # result, _ = try_eval_type(forward_ref, globalns, globalns)
     forward_ref = ForwardRef(annotation)
     return evaluate_forwardref(forward_ref, globalns, globalns)
 
