@@ -24,6 +24,7 @@ from typing import (
     Callable,
     TypeVar,
     Union,
+    get_args,
     no_type_check,
 )
 
@@ -35,6 +36,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, model_validat
 from pydantic._internal._model_construction import ModelMetaclass
 from pydantic.functional_validators import ModelWrapValidatorHandler
 from pydantic.json_schema import GenerateJsonSchema, JsonSchemaValue
+from pydantic_core import SchemaValidator, core_schema
 from typing_extensions import dataclass_transform
 
 from ninja.signature.utils import get_args_names, has_kwargs
@@ -46,6 +48,9 @@ assert pydantic_version >= [2, 0], "Pydantic 2.0+ required"
 __all__ = ["BaseModel", "Field", "DjangoGetter", "Schema"]
 
 S = TypeVar("S", bound="Schema")
+
+# Most fields have a value of exactly one of these types, which needs no conversion
+_PLAIN_TYPES = frozenset((str, int, float, bool, type(None), list, dict))
 
 
 class DjangoGetter:
@@ -99,6 +104,9 @@ class DjangoGetter:
     #         return default
 
     def _convert_result(self, result: Any) -> Any:
+        if type(result) in _PLAIN_TYPES:
+            return result
+
         if isinstance(result, Manager):
             return list(result.all())
 
@@ -189,7 +197,54 @@ class ResolverMetaclass(ModelMetaclass):
 
         result = super().__new__(cls, name, bases, namespace, **kwargs)
         result._ninja_resolvers = resolvers
+        _allow_reuse(result)
         return result
+
+
+def _nested_models(model: Any) -> list[Any]:
+    "Models in the annotations of a model's fields"
+
+    def models(annotation: Any) -> list[Any]:
+        if isinstance(annotation, ModelMetaclass):
+            return [annotation]
+        return [model for arg in get_args(annotation) for model in models(arg)]
+
+    return [m for f in model.model_fields.values() for m in models(f.annotation)]
+
+
+def _allow_reuse(model: Any) -> None:
+    """
+    Lets pydantic reuse the compiled validator of a schema in the models that contain it.
+
+    Otherwise each of them compiles its own copy of the schema and of everything below
+    it, which can add up to hundreds of megabytes (#1444). Pydantic does not reuse a
+    validator that starts with a "wrap" function, because the function would run twice.
+    _run_root_validator can run twice, so here it comes after a step that does nothing.
+    """
+    if pydantic_version < [2, 11] or not model.__pydantic_complete__:
+        return
+    # A copy of a small schema costs less than the second run
+    nested = _nested_models(model)
+    nested += [m for n in nested for m in _nested_models(n)]
+    if len(nested) < 3:
+        return
+    schema = model.__pydantic_core_schema__
+    root = schema["schema"] if schema["type"] == "definitions" else schema
+    if (
+        root["type"] == "function-wrap"
+        and root["schema"]["type"] == "model"
+        # A subclass can bring its own _run_root_validator
+        and root["function"]["function"].__module__ == __name__
+        # These validate twice already, and every level of nesting adds to that
+        and model.model_config.get("extra") != "forbid"
+        and not model.model_config.get("validate_assignment")
+        # Pydantic plugins have a validator of their own
+        and type(model.__pydantic_validator__) is SchemaValidator
+    ):
+        model.__pydantic_validator__ = SchemaValidator(
+            core_schema.chain_schema([core_schema.any_schema(), schema]),
+            root["schema"].get("config"),
+        )
 
 
 class NinjaGenerateJsonSchema(GenerateJsonSchema):
@@ -223,6 +278,14 @@ class Schema(BaseModel, metaclass=ResolverMetaclass):
     def _run_root_validator(
         cls, values: Any, handler: ModelWrapValidatorHandler[S], info: ValidationInfo
     ) -> Any:
+        if (
+            type(values) is DjangoGetter
+            and values._schema_cls is cls
+            and values._context is info.context
+        ):
+            # The second run for this object, see _allow_reuse()
+            return handler(values)
+
         # If Pydantic intends to validate against the __dict__ of the immediate Schema
         # object, then we need to call `handler` directly on `values` before the conversion
         # to DjangoGetter, since any checks or modifications on DjangoGetter's __dict__
