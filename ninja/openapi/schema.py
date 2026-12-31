@@ -7,6 +7,8 @@ from typing import (
     TYPE_CHECKING,
     Any,
     Optional,
+    get_args,
+    get_origin,
 )
 
 from django.utils.termcolors import make_style
@@ -46,6 +48,7 @@ class OpenAPISchema(dict):
         self.api = api
         self.path_prefix = path_prefix
         self.schemas: DictStrAny = {}
+        self._json_schemas: dict[Any, DictStrAny] = {}
         self.securitySchemes: DictStrAny = {}
         self.all_operation_ids: set = set()
         extra_info = api.openapi_extra.get("info", {})
@@ -297,12 +300,7 @@ class OpenAPISchema(dict):
         if hasattr(model, "__ninja_flatten_map__"):
             schema = self._flatten_schema(model)
         else:
-            schema = model.model_json_schema(
-                ref_template=REF_TEMPLATE,
-                by_alias=by_alias,
-                schema_generator=NinjaGenerateJsonSchema,
-                mode=mode,
-            ).copy()
+            schema = self._generate_json_schema(model, by_alias, mode)
 
         # move Schemas from definitions
         if schema.get("$defs"):
@@ -316,6 +314,28 @@ class OpenAPISchema(dict):
             return details, required
         else:
             return schema, True
+
+    def _generate_json_schema(
+        self, model: TModel, by_alias: bool, mode: JsonSchemaMode
+    ) -> DictStrAny:
+        key: Any = model
+        if hasattr(model, "__ninja_response_type__"):
+            # Every response has a model of its own, often with the type of another one
+            key = ("response", _type_key(model.__ninja_response_type__))
+        key = (key, by_alias, mode)
+
+        if key not in self._json_schemas:
+            self._json_schemas[key] = model.model_json_schema(
+                ref_template=REF_TEMPLATE,
+                by_alias=by_alias,
+                schema_generator=NinjaGenerateJsonSchema,
+                mode=mode,
+            )
+        # openapi_extra and merge_schemas() can change all of it but the definitions
+        return {
+            k: v if k == "$defs" else copy.deepcopy(v)
+            for k, v in self._json_schemas[key].items()
+        }
 
     def _create_multipart_schema_from_models(
         self,
@@ -430,6 +450,14 @@ class OpenAPISchema(dict):
         # ::TODO:: this is broken in interesting ways for by_alias,
         #     because same schema (name) can have different values
         self.schemas.update(definitions)
+
+
+def _type_key(type_: Any) -> Any:
+    "Equal for types made of the same objects in the same order, unlike =="
+    args = get_args(type_)
+    if args:
+        return (get_origin(type_), *map(_type_key, args))
+    return id(type_)  # no other object can get this id, the model keeps type_ alive
 
 
 def flatten_properties(
