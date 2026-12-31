@@ -302,6 +302,10 @@ key (or `to_field`) is that field.
 - **Reverse relations are skipped.** Reverse foreign keys and reverse many-to-many accessors
   (the ones Django adds automatically, not a field you declared) are never included, even with
   `fields = "__all__"`; include them explicitly with your own annotated field if you need them.
+- **PostgreSQL `ArrayField`** items get the Python type of the base field, also in nested
+  arrays, so `ArrayField(IntegerField())` becomes `list[int]`. Items are validated in requests
+  and in responses. Items of a `JSONField` or of an unregistered custom base field stay untyped.
+  To keep all arrays untyped, call `register_field("ArrayField", list[Any])`.
 - **`TextField.max_length`** is a form-level hint in Django, not a database constraint, so
   Ninja enforces it only on incoming request data, not when serializing an existing (possibly
   longer) value in a response.

@@ -159,8 +159,8 @@ Every call returns a `NinjaResponse` wrapping the operation's return value:
 - `status_code` — the HTTP status code.
 - `json()` — the response body, decoded from JSON.
 - `data` — a shortcut for `json()`.
-- `content` — the raw response bytes (for a streaming response, the streamed chunks
-  already joined together).
+- `content` — the raw response bytes (for a [streaming response](streaming.md#testing),
+  the streamed chunks already joined together).
 - `response["Header-Name"]` — read a response header, the same way you'd index a Django
   `HttpResponse`.
 

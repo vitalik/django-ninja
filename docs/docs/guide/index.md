@@ -53,6 +53,7 @@ The rest of the guide is grouped by what you're trying to do:
 **Producing responses**
 
 - [Responses](responses.md), [Headers, Cookies & Temporal Response](temporal-response.md)
+- [Streaming Responses](streaming.md) — Server-Sent Events (SSE) and JSON Lines
 - [Renderers](renderers.md) — customizing how responses are serialized
 - [Pagination](pagination.md), [Filtering](filtering.md)
 

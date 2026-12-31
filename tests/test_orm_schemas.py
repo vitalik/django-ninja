@@ -45,6 +45,53 @@ def test_inheritance():
     }
 
 
+def test_postgres_array_field_item_types():
+    class UnknownField(models.Field):
+        pass
+
+    class ArrayModel(models.Model):
+        ints = ps_fields.ArrayField(models.IntegerField())
+        nullable_items = ps_fields.ArrayField(models.IntegerField(null=True))
+        matrix = ps_fields.ArrayField(ps_fields.ArrayField(models.IntegerField()))
+        jsons = ps_fields.ArrayField(models.JSONField())
+        unknown = ps_fields.ArrayField(UnknownField())
+
+        class Meta:
+            app_label = "tests"
+
+    class ArraySchema(ModelSchema):
+        class Meta:
+            model = ArrayModel
+            fields = "__all__"
+
+    properties = ArraySchema.model_json_schema()["properties"]
+    assert {
+        name: prop["items"] for name, prop in properties.items() if name != "id"
+    } == {
+        "ints": {"type": "integer"},
+        "nullable_items": {"anyOf": [{"type": "integer"}, {"type": "null"}]},
+        "matrix": {"type": "array", "items": {"type": "integer"}},
+        "jsons": {},  # any JSON value, not only objects
+        "unknown": {},  # unregistered base field: items stay untyped
+    }
+
+    data = {
+        "ints": ["3", 4],
+        "nullable_items": [None],
+        "matrix": [["5"]],
+        "jsons": [1, "x", {"a": 1}],
+        "unknown": [object],
+    }
+    assert ArraySchema.model_validate(data).model_dump(exclude={"id"}) == {
+        **data,
+        "ints": [3, 4],
+        "matrix": [[5]],
+    }
+    with pytest.raises(pydantic.ValidationError) as exc:
+        ArraySchema.model_validate({**data, "ints": [1, "NaN"]})
+    assert [e["loc"] for e in exc.value.errors()] == [("ints", 1)]
+
+
 def test_all_fields():
     # test all except relational field
 
@@ -152,7 +199,11 @@ def test_all_fields():
             "timefield": {"type": "string", "format": "time", "title": "Timefield"},
             "urlfield": {"type": "string", "title": "Urlfield"},
             "uuidfield": {"type": "string", "format": "uuid", "title": "Uuidfield"},
-            "arrayfield": {"type": "array", "items": {}, "title": "Arrayfield"},
+            "arrayfield": {
+                "type": "array",
+                "items": {"type": "string"},
+                "title": "Arrayfield",
+            },
             "cicharfield": {"type": "string", "title": "Cicharfield"},
             "ciemailfield": {
                 "type": "string",

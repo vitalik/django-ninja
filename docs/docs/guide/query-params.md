@@ -230,3 +230,32 @@ set the alias with Pydantic's `Field(alias=...)`, as shown for `tags` above.
 !!! tip
     Query parameters that aren't declared on the operation are ignored — you
     don't need to enumerate every possible key, only the ones you read.
+
+## JSON-encoded query parameters
+
+To accept an object or an array in a single query parameter, use Pydantic's
+`Json[T]`. Ninja passes the value as one string and Pydantic validates the
+decoded value as `T`. This differs from a plain `list[T]` query parameter,
+which uses repeated values.
+
+```python
+from ninja import NinjaAPI, Query, Schema
+from pydantic import Json
+
+api = NinjaAPI()
+
+
+class Filters(Schema):
+    tags: list[str]
+
+
+@api.get("/items")
+def items(request, filters: Query[Json[Filters]]):
+    return filters.model_dump()
+```
+
+Send the object as a URL-encoded query value, for example
+`?filters=%7B%22tags%22%3A%5B%22new%22%5D%7D`.
+
+A `Json[T]` field inside a `Query[Schema]` works the same way: the field is read
+from one query parameter and decoded by Pydantic.

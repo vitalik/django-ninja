@@ -5,7 +5,7 @@ from typing import Any, Generic, TypeVar
 from django.core.serializers.json import DjangoJSONEncoder
 from django.http import JsonResponse
 from pydantic import AnyUrl, BaseModel
-from pydantic_core import Url
+from pydantic_core import MultiHostUrl, Url
 
 __all__ = [
     "NinjaJSONEncoder",
@@ -41,7 +41,7 @@ class NinjaJSONEncoder(DjangoJSONEncoder):
     def default(self, o: Any) -> Any:
         if isinstance(o, BaseModel):
             return o.model_dump()
-        if isinstance(o, (Url, AnyUrl)):
+        if isinstance(o, (Url, MultiHostUrl, AnyUrl)):
             return str(o)
         if isinstance(o, (IPv4Address, IPv4Network, IPv6Address, IPv6Network)):
             return str(o)
