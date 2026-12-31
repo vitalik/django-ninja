@@ -45,6 +45,7 @@ def test_response_type_is_generated_once():
         document, schemas = openapi_schemas(item, item, list[Item], list[Item])
 
     assert generate.call_count == 3  # Item, Error, list[Item]
+    assert not document._json_schemas  # not kept in memory
     ref = {"$ref": "#/components/schemas/Item"}
     items = {"items": ref, "title": "Response", "type": "array"}
     assert schemas == [ref, ref, items, items]

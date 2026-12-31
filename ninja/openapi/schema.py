@@ -73,6 +73,7 @@ class OpenAPISchema(dict):
         for k, v in api.openapi_extra.items():
             if k not in self:
                 self[k] = v
+        self._json_schemas.clear()  # of no use once the document is complete
 
     def get_paths(self) -> DictStrAny:
         result: DictStrAny = {}
