@@ -497,7 +497,9 @@ class Operation:
         if response_param is None:
             return None
         attrs = {"__annotations__": {"response": response_param}}
-        return type("NinjaResponseSchema", (Schema,), attrs)
+        model = type("NinjaResponseSchema", (Schema,), attrs)
+        model.__ninja_response_type__ = response_param  # type: ignore[attr-defined]
+        return model
 
 
 class AsyncOperation(Operation):
