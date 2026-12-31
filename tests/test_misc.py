@@ -1,5 +1,6 @@
 import copy
 import uuid
+from typing import ForwardRef
 
 import pytest
 from pydantic import BaseModel
@@ -7,7 +8,7 @@ from pydantic import BaseModel
 from ninja import NinjaAPI
 from ninja.constants import NOT_SET
 from ninja.signature.details import is_pydantic_model
-from ninja.signature.utils import UUIDStrConverter
+from ninja.signature.utils import UUIDStrConverter, make_forwardref
 from ninja.testing import TestClient
 
 
@@ -55,3 +56,13 @@ def test_uuid_converter():
 def test_copy_not_set():
     assert id(NOT_SET) == id(copy.copy(NOT_SET))
     assert id(NOT_SET) == id(copy.deepcopy(NOT_SET))
+
+
+def test_make_forwardref():
+    assert make_forwardref("int", {}) is int
+    assert make_forwardref("Foo", {"Foo": str}) is str
+
+    # Names that can't be resolved are left as forward references:
+    unresolved = make_forwardref("DoesNotExist", {})
+    assert isinstance(unresolved, ForwardRef)
+    assert unresolved.__forward_arg__ == "DoesNotExist"
