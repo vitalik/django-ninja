@@ -627,6 +627,9 @@ def _inject_pagination(
     # If it has no fields, we should make it optional to support Pydantic 2.12+
     has_input_fields = bool(paginator.Input.model_fields)
 
+    # Response models and the status code of the paginated one, for each operation
+    paginated_responses: list[tuple[dict[Any, Any], Any]] = []
+
     if is_async_callable(func):
         if not hasattr(paginator, "apaginate_queryset"):
             raise ConfigError("Pagination class not configured for async requests")
@@ -639,12 +642,10 @@ def _inject_pagination(
             if paginator.pass_parameter:
                 kwargs[paginator.pass_parameter] = pagination_params
 
-            items = await func(request, **kwargs)
-
-            status_code = None
-            if isinstance(items, Status):
-                status_code = items.status_code
-                items = items.value
+            response = await func(request, **kwargs)
+            status_code, items = _split_status(response)
+            if not _is_paginated_status(paginated_responses, status_code):
+                return response
 
             result = await paginator.apaginate_queryset(
                 items, pagination=pagination_params, request=request, **kwargs
@@ -661,6 +662,8 @@ def _inject_pagination(
                 ]
 
             if status_code is not None:
+                if isinstance(response, tuple):
+                    return status_code, result
                 return Status(status_code, result)
             return result
 
@@ -674,12 +677,10 @@ def _inject_pagination(
             if paginator.pass_parameter:
                 kwargs[paginator.pass_parameter] = pagination_params
 
-            items = func(request, **kwargs)
-
-            status_code = None
-            if isinstance(items, Status):
-                status_code = items.status_code
-                items = items.value
+            response = func(request, **kwargs)
+            status_code, items = _split_status(response)
+            if not _is_paginated_status(paginated_responses, status_code):
+                return response
 
             result = paginator.paginate_queryset(
                 items, pagination=pagination_params, request=request, **kwargs
@@ -691,6 +692,8 @@ def _inject_pagination(
                 # ^ forcing queryset evaluation #TODO: check why pydantic did not do it here
 
             if status_code is not None:
+                if isinstance(response, tuple):
+                    return status_code, result
                 return Status(status_code, result)
             return result
 
@@ -707,11 +710,45 @@ def _inject_pagination(
     if paginator.Output:  # type: ignore
         contribute_operation_callback(
             view_with_pagination,
+            lambda op: paginated_responses.append((
+                op.response_models,
+                _find_collection_response(op)[0],
+            )),
+        )
+        contribute_operation_callback(
+            view_with_pagination,
             partial(make_response_paginated, paginator),
         )
 
     view_with_pagination._ninja_is_paginated = True  # type: ignore
     return view_with_pagination
+
+
+def _split_status(response: Any) -> tuple[Optional[int], Any]:
+    """
+    Splits Status(code, body), or the deprecated (code, body) tuple, into code and body.
+    The code is None when the view returned just the body.
+    """
+    if isinstance(response, Status):
+        return response.status_code, response.value
+    if (
+        isinstance(response, tuple)
+        and len(response) == 2
+        and isinstance(response[0], int)
+    ):
+        return response
+    return None, response
+
+
+def _is_paginated_status(
+    paginated_responses: list[tuple[dict[Any, Any], Any]], status_code: Optional[int]
+) -> bool:
+    if status_code is None or not paginated_responses:
+        return True
+    return any(
+        (status_code if status_code in response_models else Ellipsis) == paginated
+        for response_models, paginated in paginated_responses
+    )
 
 
 class RouterPaginated(Router):
