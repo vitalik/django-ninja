@@ -129,6 +129,28 @@ def paginated_normal(request):
     return [{"id": 1, "name": "A"}, {"id": 2, "name": "B"}]
 
 
+@api.get("/paginated_tuple", response={200: list[UserOut], 400: ErrorOut})
+@paginate(LimitOffsetPagination)
+def paginated_tuple(request):
+    return 200, [{"id": 1, "name": "A"}, {"id": 2, "name": "B"}]
+
+
+@api.get("/paginated_error", response={200: list[UserOut], 400: ErrorOut})
+@paginate(LimitOffsetPagination)
+def paginated_error(request, as_tuple: bool = False):
+    if as_tuple:
+        return 400, {"detail": "bad request"}
+    return Status(400, {"detail": "bad request"})
+
+
+@api.get("/paginated_ellipsis", response={400: ErrorOut, ...: list[UserOut]})
+@paginate(LimitOffsetPagination)
+def paginated_ellipsis(request, code: int):
+    if code == 400:
+        return Status(400, {"detail": "bad request"})
+    return Status(code, [{"id": 1, "name": "A"}, {"id": 2, "name": "B"}])
+
+
 # Async pagination
 async_api = NinjaAPI()
 
@@ -140,6 +162,18 @@ async def async_paginated_status(request):
         201,
         [{"id": 1, "name": "A"}, {"id": 2, "name": "B"}, {"id": 3, "name": "C"}],
     )
+
+
+@async_api.get("/async_paginated_tuple", response={200: list[UserOut], 400: ErrorOut})
+@paginate(LimitOffsetPagination)
+async def async_paginated_tuple(request):
+    return 200, [{"id": 1, "name": "A"}, {"id": 2, "name": "B"}]
+
+
+@async_api.get("/async_paginated_error", response={200: list[UserOut], 400: ErrorOut})
+@paginate(LimitOffsetPagination)
+async def async_paginated_error(request):
+    return Status(400, {"detail": "bad request"})
 
 
 @async_api.get("/async_paginated_normal", response=list[UserOut])
@@ -321,3 +355,41 @@ class TestPaginationStatus:
         data = response.json()
         assert data["count"] == 2
         assert len(data["items"]) == 2
+
+    def test_sync_pagination_with_tuple(self):
+        with pytest.warns(DeprecationWarning, match="deprecated.*Status"):
+            response = client.get("/paginated_tuple?limit=1&offset=0")
+        assert response.status_code == 200
+        assert response.json() == {"items": [{"id": 1, "name": "A"}], "count": 2}
+
+    def test_sync_pagination_with_error_status(self):
+        response = client.get("/paginated_error")
+        assert response.status_code == 400
+        assert response.json() == {"detail": "bad request"}
+
+        with pytest.warns(DeprecationWarning, match="deprecated.*Status"):
+            response = client.get("/paginated_error?as_tuple=true")
+        assert response.status_code == 400
+        assert response.json() == {"detail": "bad request"}
+
+    def test_sync_pagination_with_ellipsis(self):
+        response = client.get("/paginated_ellipsis?code=202&limit=1")
+        assert response.status_code == 202
+        assert response.json() == {"items": [{"id": 1, "name": "A"}], "count": 2}
+
+        response = client.get("/paginated_ellipsis?code=400")
+        assert response.status_code == 400
+        assert response.json() == {"detail": "bad request"}
+
+    @pytest.mark.asyncio
+    async def test_async_pagination_with_tuple(self):
+        with pytest.warns(DeprecationWarning, match="deprecated.*Status"):
+            response = await async_client.get("/async_paginated_tuple?limit=1")
+        assert response.status_code == 200
+        assert response.json() == {"items": [{"id": 1, "name": "A"}], "count": 2}
+
+    @pytest.mark.asyncio
+    async def test_async_pagination_with_error_status(self):
+        response = await async_client.get("/async_paginated_error")
+        assert response.status_code == 400
+        assert response.json() == {"detail": "bad request"}
